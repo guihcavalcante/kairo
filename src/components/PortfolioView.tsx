@@ -27,7 +27,11 @@ import type {
   PortfolioAsset,
   PortfolioMetrics,
 } from '../types/finance';
-import { formatBRL, formatPercent } from '../utils/finance';
+import {
+  calculateWeightedAveragePurchase,
+  formatBRL,
+  formatPercent,
+} from '../utils/finance';
 
 const ASSET_CLASSES: AssetClass[] = [
   'Tesouro Direto',
@@ -55,6 +59,11 @@ interface PortfolioViewProps {
   };
   onRemoveWatchlistTicker: (ticker: string) => void;
   onAddAsset: (asset: Omit<PortfolioAsset, 'id' | 'updatedAt'>) => void;
+  onBuyMoreAsset: (
+    id: string,
+    addedQty: number,
+    purchasePrice: number
+  ) => void;
   onUpdateThesis: (id: string, thesis: string) => void;
   onDeleteAsset: (id: string) => void;
   onOpenSettings: () => void;
@@ -75,6 +84,7 @@ export function PortfolioView({
   onAddWatchlistTicker,
   onRemoveWatchlistTicker,
   onAddAsset,
+  onBuyMoreAsset,
   onUpdateThesis,
   onDeleteAsset,
   onOpenSettings,
@@ -86,6 +96,12 @@ export function PortfolioView({
   const [editingThesisId, setEditingThesisId] = useState<string | null>(null);
   const [thesisDraft, setThesisDraft] = useState('');
   const [classFilter, setClassFilter] = useState<'all' | AssetClass>('all');
+
+  // Buy More (Aportar + Preço Médio) modal state
+  const [buyAssetId, setBuyAssetId] = useState<string | null>(null);
+  const [buyQty, setBuyQty] = useState('');
+  const [buyPrice, setBuyPrice] = useState('');
+  const [buyError, setBuyError] = useState('');
 
   // Watchlist add state
   const [watchlistInput, setWatchlistInput] = useState('');
@@ -129,6 +145,57 @@ export function PortfolioView({
     onUpdateThesis(id, trimmed);
     setEditingThesisId(null);
   };
+
+  const activeBuyAsset = buyAssetId
+    ? metrics.enrichedAssets.find((a) => a.id === buyAssetId) ?? null
+    : null;
+
+  const handleOpenBuyModal = (assetId: string, suggestedPrice: number) => {
+    setBuyAssetId(assetId);
+    setBuyQty('');
+    setBuyPrice(suggestedPrice > 0 ? String(Number(suggestedPrice.toFixed(2))) : '');
+    setBuyError('');
+  };
+
+  const handleBuySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeBuyAsset) return;
+    const qtyNum = Number(buyQty.replace(',', '.'));
+    const priceNum = Number(buyPrice.replace(',', '.'));
+
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      setBuyError('Informe uma quantidade comprada maior que zero.');
+      return;
+    }
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      setBuyError('Informe um preço unitário pago válido.');
+      return;
+    }
+
+    onBuyMoreAsset(activeBuyAsset.id, qtyNum, priceNum);
+    setBuyAssetId(null);
+    setBuyQty('');
+    setBuyPrice('');
+    setBuyError('');
+  };
+
+  const buyPreview = (() => {
+    if (!activeBuyAsset) return null;
+    const q = Number(buyQty.replace(',', '.'));
+    const p = Number(buyPrice.replace(',', '.'));
+    if (!Number.isFinite(q) || q <= 0 || !Number.isFinite(p) || p <= 0) {
+      return null;
+    }
+    return {
+      orderTotal: q * p,
+      ...calculateWeightedAveragePurchase(
+        activeBuyAsset.quantity,
+        activeBuyAsset.averagePrice,
+        q,
+        p
+      ),
+    };
+  })();
 
   const handleWatchlistSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -934,6 +1001,16 @@ export function PortfolioView({
                         <button
                           type="button"
                           onClick={() =>
+                            handleOpenBuyModal(asset.id, asset.currentPrice)
+                          }
+                          aria-label={`Registrar novo aporte em ${asset.ticker}`}
+                          className="rounded-md px-2.5 py-1 text-xs font-medium text-violet-300 hover:bg-violet-500/15 transition-colors whitespace-nowrap"
+                        >
+                          + Aportar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
                             handleStartEditThesis(asset.id, asset.thesis)
                           }
                           aria-label={`Editar tese de ${asset.ticker}`}
@@ -1188,6 +1265,141 @@ export function PortfolioView({
                   className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
                 >
                   Adicionar ativo
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Registrar Novo Aporte (Recalcula Preço Médio Ponderado) */}
+      {activeBuyAsset && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-buy-title"
+        >
+          <div className="w-full max-w-md rounded-xl bg-[#111114] border border-[#2C2C35] p-6">
+            <div className="flex items-center justify-between pb-4 border-b border-[#232329]">
+              <div>
+                <h3
+                  id="modal-buy-title"
+                  className="text-base font-semibold text-[#F4F4F5]"
+                >
+                  Registrar aporte · {activeBuyAsset.ticker}
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {activeBuyAsset.name} · {activeBuyAsset.assetClass}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBuyAssetId(null)}
+                aria-label="Fechar modal de aporte"
+                className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-[#0B0B0E] border border-[#232329] p-3.5 text-xs">
+              <div>
+                <div className="text-zinc-500">Quantidade atual</div>
+                <div className="mt-0.5 font-mono font-semibold tabular-nums text-zinc-200">
+                  {activeBuyAsset.quantity} un.
+                </div>
+              </div>
+              <div>
+                <div className="text-zinc-500">Preço médio atual</div>
+                <div className="mt-0.5 font-mono font-semibold tabular-nums text-zinc-200">
+                  {formatBRL(activeBuyAsset.averagePrice)}
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleBuySubmit} className="mt-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="buy-qty-input"
+                    className="block text-xs font-medium text-zinc-300"
+                  >
+                    Quantidade comprada
+                  </label>
+                  <input
+                    id="buy-qty-input"
+                    type="number"
+                    step="any"
+                    min="0.0001"
+                    value={buyQty}
+                    onChange={(e) => setBuyQty(e.target.value)}
+                    placeholder="Ex.: 50"
+                    className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="buy-price-input"
+                    className="block text-xs font-medium text-zinc-300"
+                  >
+                    Preço pago (R$)
+                  </label>
+                  <input
+                    id="buy-price-input"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={buyPrice}
+                    onChange={(e) => setBuyPrice(e.target.value)}
+                    placeholder="35,00"
+                    className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {buyPreview && (
+                <div className="rounded-lg bg-[#0D1014] border border-violet-500/30 p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span>Valor deste aporte</span>
+                    <span className="font-mono tabular-nums text-zinc-200">
+                      {formatBRL(buyPreview.orderTotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-zinc-300">
+                    <span>Nova quantidade total</span>
+                    <span className="font-mono font-semibold tabular-nums text-zinc-100">
+                      {buyPreview.quantity} un.
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-zinc-300">
+                    <span>Novo Preço Médio ponderado</span>
+                    <span className="font-mono font-semibold tabular-nums text-violet-300">
+                      {formatBRL(buyPreview.averagePrice)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {buyError && (
+                <p role="alert" className="text-xs text-rose-400">
+                  {buyError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBuyAssetId(null)}
+                  className="rounded-lg px-4 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
+                >
+                  Confirmar aporte
                 </button>
               </div>
             </form>

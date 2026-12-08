@@ -9,7 +9,11 @@ import {
   calculateEmergencyFund,
   calculatePortfolioMetrics,
   calculateRealAnnualRate,
+  calculateTesouroMarkToMarket,
+  calculateWeightedAveragePurchase,
+  formatMonthLabel,
   getAcademyRank,
+  getAvailableTransactionMonths,
   getBrazilianIrRate,
   validateBackupPayload,
 } from './finance';
@@ -163,3 +167,69 @@ test('validateBackupPayload rejects malformed JSON and preserves V2 settings and
   assert.equal(ok.data?.settings.targetFixedIncomePct, 60);
   assert.deepEqual(ok.data?.settings.watchlistTickers, ['PETR4', 'WEGE3']);
 });
+
+test('calculateWeightedAveragePurchase recalculates quantity and weighted average price', () => {
+  const res = calculateWeightedAveragePurchase(320, 31.4, 80, 36.4);
+  assert.equal(res.quantity, 400);
+  assert.equal(res.averagePrice, 32.4);
+  assert.equal(res.totalCost, 12960);
+
+  // Supports fractional quantities (e.g. Tesouro Direto)
+  const frac = calculateWeightedAveragePurchase(0.5, 10000, 0.25, 11200);
+  assert.equal(frac.quantity, 0.75);
+  assert.equal(frac.averagePrice, 10400);
+});
+
+test('getAvailableTransactionMonths extracts sorted unique months including current month', () => {
+  const txs: Transaction[] = [
+    { id: '1', description: 'A', amount: 100, type: 'income', category: 'Salário', date: '2026-10-05' },
+    { id: '2', description: 'B', amount: 50, type: 'expense', category: 'Lazer', date: '2026-12-01' },
+    { id: '3', description: 'C', amount: 50, type: 'expense', category: 'Lazer', date: '2026-10-15' },
+  ];
+  const months = getAvailableTransactionMonths(txs, '2026-11');
+  assert.deepEqual(months, ['2026-12', '2026-11', '2026-10']);
+  assert.equal(formatMonthLabel('2026-12'), 'Dez/2026');
+});
+
+test('calculateTesouroMarkToMarket models rate shock gains and losses accurately', () => {
+  // No rate change -> mark-to-market impact is zero
+  const neutral = calculateTesouroMarkToMarket({
+    principal: 10000,
+    selicAnnualPct: 14,
+    ipcaAnnualPct: 4.5,
+    contractedRealRatePct: 6.5,
+    marketRealRatePct: 6.5,
+    yearsToMaturity: 10,
+    holdingYears: 1,
+  });
+  assert.ok(Math.abs(neutral.markToMarketImpactBRL) < 0.01);
+
+  // Market real rate falls (-2 p.p.) -> strong positive capital gain before maturity
+  const falling = calculateTesouroMarkToMarket({
+    principal: 10000,
+    selicAnnualPct: 14,
+    ipcaAnnualPct: 4.5,
+    contractedRealRatePct: 6.5,
+    marketRealRatePct: 4.5,
+    yearsToMaturity: 10,
+    holdingYears: 1,
+  });
+  assert.ok(falling.markToMarketImpactBRL > 1500);
+  assert.ok(falling.ipcaEarlyValue > falling.selicEarlyValue);
+
+  // Market real rate rises (+2 p.p.) -> mark-to-market loss if sold early
+  const rising = calculateTesouroMarkToMarket({
+    principal: 10000,
+    selicAnnualPct: 14,
+    ipcaAnnualPct: 4.5,
+    contractedRealRatePct: 6.5,
+    marketRealRatePct: 8.5,
+    yearsToMaturity: 10,
+    holdingYears: 1,
+  });
+  assert.ok(rising.markToMarketImpactBRL < -1000);
+  assert.ok(rising.ipcaEarlyValue < rising.selicEarlyValue);
+  // Maturity value stays locked in regardless of interim rate shocks
+  assert.equal(falling.ipcaMaturityValue, rising.ipcaMaturityValue);
+});
+

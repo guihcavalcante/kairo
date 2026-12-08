@@ -18,6 +18,7 @@ import {
   calculateCdbVsLci,
   calculateEmergencyFund,
   calculateRealAnnualRate,
+  calculateTesouroMarkToMarket,
   formatBRL,
   formatPercent,
   getAcademyRank,
@@ -58,6 +59,8 @@ export function AcademyView({
   const [fixedDays, setFixedDays] = useState(730);
   const [efMonths, setEfMonths] = useState(6);
   const [fiiMonthlyYieldPct, setFiiMonthlyYieldPct] = useState(0.85);
+  const [tesouroYears, setTesouroYears] = useState(10);
+  const [tesouroRateShift, setTesouroRateShift] = useState(-1.5);
 
   // Quiz answer tracking per module id
   const [selectedAnswers, setSelectedAnswers] = useState<
@@ -114,6 +117,22 @@ export function AcademyView({
     lciPct,
     fixedDays
   );
+
+  const tesouroPrincipal = Math.max(10000, effectiveBalance);
+  const tesouroContractedReal = 6.5;
+  const tesouroMarketReal = Math.max(
+    1,
+    Number((tesouroContractedReal + tesouroRateShift).toFixed(2))
+  );
+  const tesouroCalc = calculateTesouroMarkToMarket({
+    principal: tesouroPrincipal,
+    selicAnnualPct: macro.selicMeta,
+    ipcaAnnualPct: macro.ipcaAnnualEstimate,
+    contractedRealRatePct: tesouroContractedReal,
+    marketRealRatePct: tesouroMarketReal,
+    yearsToMaturity: tesouroYears,
+    holdingYears: 1,
+  });
 
   const targetHousing = housingExpense > 0 ? housingExpense : 2500;
   const fiiCapitalNeeded =
@@ -346,6 +365,170 @@ export function AcademyView({
             </div>
           </div>
         );
+
+      case 'tesouro_compare': {
+        const isPositiveMtm = tesouroCalc.markToMarketImpactBRL >= 0;
+        return (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-zinc-400">
+                Simulação com{' '}
+                <span className="font-mono text-zinc-100">
+                  {formatBRL(tesouroPrincipal)}
+                </span>{' '}
+                comprados a IPCA + {tesouroContractedReal.toFixed(1).replace('.', ',')}%
+                e resgatados após 1 ano
+              </div>
+              <div
+                role="group"
+                aria-label="Cenários rápidos de marcação a mercado"
+                className="flex items-center gap-1.5"
+              >
+                {[
+                  { label: 'Juros caem (-2 p.p.)', shift: -2 },
+                  { label: 'Estável (0)', shift: 0 },
+                  { label: 'Juros sobem (+2 p.p.)', shift: 2 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setTesouroRateShift(preset.shift)}
+                    className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      tesouroRateShift === preset.shift
+                        ? 'border-violet-500 bg-violet-500/15 text-violet-200'
+                        : 'border-[#272730] bg-[#111114] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <div className="flex justify-between text-xs">
+                  <label htmlFor="acad-tesouro-shift" className="text-zinc-300">
+                    Taxa futura do IPCA+ no mercado
+                  </label>
+                  <span className="font-mono tabular-nums text-violet-300">
+                    IPCA + {tesouroMarketReal.toFixed(2).replace('.', ',')}% (
+                    {tesouroRateShift > 0 ? '+' : ''}
+                    {tesouroRateShift.toFixed(2).replace('.', ',')} p.p.)
+                  </span>
+                </div>
+                <input
+                  id="acad-tesouro-shift"
+                  type="range"
+                  min={-3}
+                  max={3}
+                  step={0.25}
+                  value={tesouroRateShift}
+                  onChange={(e) => setTesouroRateShift(Number(e.target.value))}
+                  className="mt-1.5 w-full"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <label htmlFor="acad-tesouro-years" className="text-zinc-300">
+                    Prazo até o vencimento do título
+                  </label>
+                  <span className="font-mono tabular-nums text-zinc-100">
+                    {tesouroYears} anos
+                  </span>
+                </div>
+                <input
+                  id="acad-tesouro-years"
+                  type="range"
+                  min={3}
+                  max={25}
+                  step={1}
+                  value={tesouroYears}
+                  onChange={(e) => setTesouroYears(Number(e.target.value))}
+                  className="mt-1.5 w-full"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-[#232329]">
+              <div>
+                <div className="text-xs text-zinc-500">
+                  Tesouro Selic (após 1 ano)
+                </div>
+                <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-100">
+                  {formatBRL(tesouroCalc.selicEarlyValue)}
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
+                  {formatPercent(tesouroCalc.selicEarlyReturnPct, true)} · sem
+                  choque de taxa
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-zinc-500">
+                  Tesouro IPCA+ (venda em 1 ano)
+                </div>
+                <div
+                  className={`mt-1 font-mono text-base font-semibold tabular-nums ${
+                    tesouroCalc.ipcaEarlyReturnPct >= 0
+                      ? 'text-emerald-400'
+                      : 'text-rose-400'
+                  }`}
+                >
+                  {formatBRL(tesouroCalc.ipcaEarlyValue)}
+                </div>
+                <div
+                  className={`mt-0.5 font-mono text-[11px] tabular-nums ${
+                    tesouroCalc.ipcaEarlyReturnPct >= 0
+                      ? 'text-emerald-400/90'
+                      : 'text-rose-400/90'
+                  }`}
+                >
+                  {formatPercent(tesouroCalc.ipcaEarlyReturnPct, true)} no
+                  resgate antecipado
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-zinc-500">
+                  Marcação a mercado (vs. curva)
+                </div>
+                <div
+                  className={`mt-1 font-mono text-base font-semibold tabular-nums ${
+                    Math.abs(tesouroCalc.markToMarketImpactBRL) < 1
+                      ? 'text-zinc-200'
+                      : isPositiveMtm
+                        ? 'text-emerald-400'
+                        : 'text-rose-400'
+                  }`}
+                >
+                  {tesouroCalc.markToMarketImpactBRL > 0 ? '+' : ''}
+                  {formatBRL(tesouroCalc.markToMarketImpactBRL)}
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
+                  {formatPercent(tesouroCalc.markToMarketImpactPct, true)}{' '}
+                  ({tesouroCalc.remainingYears}a restantes)
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs leading-relaxed text-zinc-400">
+              {tesouroRateShift < 0
+                ? 'Quando o juro real cai antes do vencimento, seu título antigo que paga taxa maior se valoriza na hora.'
+                : tesouroRateShift > 0
+                  ? 'Quando o juro real sobe antes do vencimento, o preço de venda antecipada cai (quanto mais longo o prazo, maior a queda).'
+                  : 'Sem variação na taxa de mercado, o título acompanha exatamente a curva contratada.'}{' '}
+              Levando até o vencimento ({tesouroYears} anos), o Tesouro IPCA+
+              garante{' '}
+              <span className="font-mono text-zinc-200 tabular-nums">
+                {formatBRL(tesouroCalc.ipcaMaturityValue)}
+              </span>{' '}
+              brutos independente das oscilações no meio do caminho.
+            </p>
+          </div>
+        );
+      }
 
       case 'fii_income':
         return (

@@ -22,6 +22,7 @@ import {
   calculateDiversificationInsights,
   calculatePortfolioMetrics,
   formatPercent,
+  getAvailableTransactionMonths,
 } from './utils/finance';
 import { Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
@@ -49,6 +50,7 @@ export default function App() {
     contributeGoal,
     deleteGoal,
     addAsset,
+    buyMoreAsset,
     updateAssetThesis,
     deleteAsset,
     toggleLessonComplete,
@@ -62,6 +64,8 @@ export default function App() {
     resetDemoData,
   } = usePortalState();
 
+  const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -139,9 +143,16 @@ export default function App() {
     void loadQuotes();
   }, [loadQuotes]);
 
+  const availableMonths = useMemo(
+    () => getAvailableTransactionMonths(state.transactions, currentMonth),
+    [state.transactions, currentMonth]
+  );
+
+  const activeMonthPrefix = selectedMonth === 'all' ? undefined : selectedMonth;
+
   const cashflow = useMemo(
-    () => calculateCashflowSummary(state.transactions),
-    [state.transactions]
+    () => calculateCashflowSummary(state.transactions, activeMonthPrefix),
+    [state.transactions, activeMonthPrefix]
   );
 
   const portfolioMetrics = useMemo(
@@ -160,9 +171,14 @@ export default function App() {
 
   const housingExpense = useMemo(() => {
     return state.transactions
-      .filter((t) => t.type === 'expense' && t.category === 'Moradia')
+      .filter(
+        (t) =>
+          t.type === 'expense' &&
+          t.category === 'Moradia' &&
+          (!activeMonthPrefix || t.date.startsWith(activeMonthPrefix))
+      )
       .reduce((acc, t) => acc + t.amount, 0);
-  }, [state.transactions]);
+  }, [state.transactions, activeMonthPrefix]);
 
   const handleAskCopilotFromAcademy = (prompt: string) => {
     setCopilotPrefill(prompt);
@@ -272,6 +288,10 @@ export default function App() {
               goals={state.goals}
               portfolioTotalValue={portfolioMetrics.totalMarketValue}
               macro={macro}
+              selectedMonth={selectedMonth}
+              currentMonth={currentMonth}
+              availableMonths={availableMonths}
+              onSelectMonth={setSelectedMonth}
               onAddTransaction={addTransaction}
               onDeleteTransaction={deleteTransaction}
               onAddGoal={addGoal}
@@ -299,6 +319,7 @@ export default function App() {
               onAddWatchlistTicker={addWatchlistTicker}
               onRemoveWatchlistTicker={removeWatchlistTicker}
               onAddAsset={addAsset}
+              onBuyMoreAsset={buyMoreAsset}
               onUpdateThesis={updateAssetThesis}
               onDeleteAsset={deleteAsset}
               onOpenSettings={() => setActiveTab('settings')}

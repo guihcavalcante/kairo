@@ -3,6 +3,7 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  Calendar,
   Plus,
   Search,
   Target,
@@ -30,6 +31,7 @@ import {
   calculateCashflowSummary,
   formatBRL,
   formatCompactBRL,
+  formatMonthLabel,
   formatPercent,
 } from '../utils/finance';
 
@@ -38,6 +40,10 @@ interface DashboardViewProps {
   goals: SavingsGoal[];
   portfolioTotalValue: number;
   macro: MacroIndicators;
+  selectedMonth: string;
+  currentMonth: string;
+  availableMonths: string[];
+  onSelectMonth: (month: string) => void;
   onAddTransaction: (tx: Omit<Transaction, 'id'>) => void;
   onDeleteTransaction: (id: string) => void;
   onAddGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
@@ -52,6 +58,10 @@ export function DashboardView({
   goals,
   portfolioTotalValue,
   macro,
+  selectedMonth,
+  currentMonth,
+  availableMonths,
+  onSelectMonth,
   onAddTransaction,
   onDeleteTransaction,
   onAddGoal,
@@ -92,16 +102,24 @@ export function DashboardView({
   const [contributingGoalId, setContributingGoalId] = useState<string | null>(null);
   const [contributeAmount, setContributeAmount] = useState('500');
 
+  const monthPrefix = selectedMonth === 'all' ? undefined : selectedMonth;
+
+  const monthTransactions = useMemo(() => {
+    return monthPrefix
+      ? transactions.filter((t) => t.date.startsWith(monthPrefix))
+      : transactions;
+  }, [transactions, monthPrefix]);
+
   const summary = useMemo(
-    () => calculateCashflowSummary(transactions),
-    [transactions]
+    () => calculateCashflowSummary(transactions, monthPrefix),
+    [transactions, monthPrefix]
   );
 
   const totalPatrimony = portfolioTotalValue + Math.max(0, summary.netBalance);
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return transactions
+    return monthTransactions
       .filter((t) => (typeFilter === 'all' ? true : t.type === typeFilter))
       .filter((t) =>
         categoryFilter === 'all' ? true : t.category === categoryFilter
@@ -113,7 +131,7 @@ export function DashboardView({
           : true
       )
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, typeFilter, categoryFilter, searchQuery]);
+  }, [monthTransactions, typeFilter, categoryFilter, searchQuery]);
 
   const chartData = useMemo(() => {
     return summary.categoryBreakdown.slice(0, 5).map((item) => ({
@@ -152,6 +170,11 @@ export function DashboardView({
       category: txCategory,
       date: txDate,
     });
+
+    const txMonth = txDate.slice(0, 7);
+    if (selectedMonth !== 'all' && txMonth !== selectedMonth) {
+      onSelectMonth(txMonth);
+    }
 
     setTxDescription('');
     setTxAmount('');
@@ -204,11 +227,57 @@ export function DashboardView({
   };
 
   const availableCategories = Array.from(
-    new Set(transactions.map((t) => t.category))
+    new Set(monthTransactions.map((t) => t.category))
   );
 
+  const periodLabel =
+    selectedMonth === 'all'
+      ? 'Todos os meses'
+      : formatMonthLabel(selectedMonth);
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
+      {/* Month Period Selector Strip */}
+      <section
+        aria-label="Filtro de competência mensal"
+        className="flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-2 text-xs text-zinc-400">
+          <Calendar className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+          <span>
+            Competência exibida:{' '}
+            <strong className="font-medium text-zinc-100">{periodLabel}</strong>
+          </span>
+          <span aria-hidden="true" className="text-zinc-700">
+            ·
+          </span>
+          <span className="font-mono tabular-nums text-zinc-500">
+            {monthTransactions.length}{' '}
+            {monthTransactions.length === 1 ? 'lançamento' : 'lançamentos'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="dashboard-month-select" className="sr-only">
+            Selecionar mês de referência
+          </label>
+          <select
+            id="dashboard-month-select"
+            value={selectedMonth}
+            onChange={(e) => onSelectMonth(e.target.value)}
+            className="rounded-lg bg-[#111114] border border-[#2A2A32] px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-violet-500 focus:outline-none cursor-pointer"
+          >
+            {availableMonths.map((month) => (
+              <option key={month} value={month}>
+                {formatMonthLabel(month)}
+                {month === currentMonth ? ' (Mês atual)' : ''}
+              </option>
+            ))}
+            <option value="all">Todos os meses</option>
+          </select>
+        </div>
+      </section>
+
       {/* KPI Strip — 4 crisp tabular metrics */}
       <section aria-label="Resumo financeiro" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-xl bg-[#111114] border border-[#232329] p-5">
@@ -618,8 +687,8 @@ export function DashboardView({
               Extrato de lançamentos
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
-              {filteredTransactions.length} de {transactions.length} registros
-              exibidos
+              {filteredTransactions.length} de {monthTransactions.length}{' '}
+              registros exibidos ({periodLabel})
             </p>
           </div>
 

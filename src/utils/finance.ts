@@ -470,6 +470,151 @@ export function calculateEmergencyFund(
   };
 }
 
+const PT_BR_MONTHS = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+];
+
+export function getAvailableTransactionMonths(
+  transactions: Transaction[],
+  currentMonth: string
+): string[] {
+  const set = new Set<string>();
+  if (/^\d{4}-\d{2}$/.test(currentMonth)) {
+    set.add(currentMonth);
+  }
+  for (const tx of transactions) {
+    if (typeof tx.date === 'string' && /^\d{4}-\d{2}/.test(tx.date)) {
+      set.add(tx.date.slice(0, 7));
+    }
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+export function formatMonthLabel(monthKey: string): string {
+  if (!/^\d{4}-\d{2}$/.test(monthKey)) return monthKey;
+  const [year, monthStr] = monthKey.split('-');
+  const idx = Number(monthStr) - 1;
+  const label = PT_BR_MONTHS[idx] ?? monthStr;
+  return `${label}/${year}`;
+}
+
+export interface WeightedPurchaseResult {
+  quantity: number;
+  averagePrice: number;
+  totalCost: number;
+}
+
+export function calculateWeightedAveragePurchase(
+  currentQty: number,
+  currentAvgPrice: number,
+  addedQty: number,
+  purchasePrice: number
+): WeightedPurchaseResult {
+  const safeCurrentQty = Math.max(0, Number(currentQty) || 0);
+  const safeCurrentAvg = Math.max(0, Number(currentAvgPrice) || 0);
+  const safeAddedQty = Math.max(0, Number(addedQty) || 0);
+  const safePurchasePrice = Math.max(0, Number(purchasePrice) || 0);
+
+  const quantity =
+    Math.round((safeCurrentQty + safeAddedQty) * 10000) / 10000;
+  const totalCost =
+    safeCurrentQty * safeCurrentAvg + safeAddedQty * safePurchasePrice;
+  const averagePrice =
+    quantity > 0 ? Math.round((totalCost / quantity) * 10000) / 10000 : 0;
+
+  return {
+    quantity,
+    averagePrice,
+    totalCost: Math.round(totalCost * 100) / 100,
+  };
+}
+
+export interface TesouroMarkToMarketInput {
+  principal: number;
+  selicAnnualPct: number;
+  ipcaAnnualPct: number;
+  contractedRealRatePct: number;
+  marketRealRatePct: number;
+  yearsToMaturity: number;
+  holdingYears?: number;
+}
+
+export interface TesouroMarkToMarketResult {
+  selicEarlyValue: number;
+  selicEarlyReturnPct: number;
+  ipcaEarlyValue: number;
+  ipcaEarlyReturnPct: number;
+  ipcaCurveValue: number;
+  markToMarketImpactBRL: number;
+  markToMarketImpactPct: number;
+  selicMaturityValue: number;
+  ipcaMaturityValue: number;
+  remainingYears: number;
+}
+
+export function calculateTesouroMarkToMarket(
+  input: TesouroMarkToMarketInput
+): TesouroMarkToMarketResult {
+  const principal = Math.max(0, Number(input.principal) || 0);
+  const selicFactor = 1 + (Number(input.selicAnnualPct) || 0) / 100;
+  const ipcaFactor = 1 + (Number(input.ipcaAnnualPct) || 0) / 100;
+  const contractedFactor =
+    ipcaFactor * (1 + (Number(input.contractedRealRatePct) || 0) / 100);
+  const marketFactor =
+    ipcaFactor * (1 + (Number(input.marketRealRatePct) || 0) / 100);
+
+  const yearsToMaturity = Math.max(
+    1,
+    Math.min(30, Number(input.yearsToMaturity) || 10)
+  );
+  const holdingYears = Math.max(
+    0.25,
+    Math.min(yearsToMaturity, Number(input.holdingYears ?? 1))
+  );
+  const remainingYears = Math.max(0, yearsToMaturity - holdingYears);
+
+  const selicEarlyValue = principal * Math.pow(selicFactor, holdingYears);
+  const selicMaturityValue = principal * Math.pow(selicFactor, yearsToMaturity);
+
+  const ipcaMaturityValue =
+    principal * Math.pow(contractedFactor, yearsToMaturity);
+  const ipcaCurveValue = principal * Math.pow(contractedFactor, holdingYears);
+  const ipcaEarlyValue =
+    remainingYears > 0 && marketFactor > 0
+      ? ipcaMaturityValue / Math.pow(marketFactor, remainingYears)
+      : ipcaMaturityValue;
+
+  const markToMarketImpactBRL = ipcaEarlyValue - ipcaCurveValue;
+  const markToMarketImpactPct =
+    ipcaCurveValue > 0 ? (markToMarketImpactBRL / ipcaCurveValue) * 100 : 0;
+
+  return {
+    selicEarlyValue,
+    selicEarlyReturnPct:
+      principal > 0 ? ((selicEarlyValue / principal) - 1) * 100 : 0,
+    ipcaEarlyValue,
+    ipcaEarlyReturnPct:
+      principal > 0 ? ((ipcaEarlyValue / principal) - 1) * 100 : 0,
+    ipcaCurveValue,
+    markToMarketImpactBRL,
+    markToMarketImpactPct,
+    selicMaturityValue,
+    ipcaMaturityValue,
+    remainingYears,
+  };
+}
+
 export function getAcademyRank(completedCount: number, quizzesCount: number): string {
   const totalPoints = completedCount + quizzesCount;
   if (totalPoints >= 14) return 'Estrategista';

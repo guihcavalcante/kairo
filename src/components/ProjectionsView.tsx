@@ -421,13 +421,30 @@ export function ProjectionsView({
 
           {/* Initial Amount */}
           <div>
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between gap-3 text-xs">
               <label htmlFor="sim-initial" className="text-zinc-300">
                 Aporte inicial
               </label>
-              <span className="font-mono tabular-nums text-zinc-100">
-                {formatBRL(initialAmount)}
-              </span>
+              <div className="flex items-center rounded-md bg-[#09090B] border border-[#2C2C35] px-2 py-1 focus-within:border-violet-500">
+                <span className="text-[11px] font-mono text-zinc-500 mr-1 select-none">
+                  R$
+                </span>
+                <input
+                  id="sim-initial-number"
+                  type="number"
+                  min={0}
+                  step={100}
+                  aria-label="Valor exato do aporte inicial em reais"
+                  value={initialAmount}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setInitialAmount(
+                      Number.isFinite(val) && val >= 0 ? val : 0
+                    );
+                  }}
+                  className="w-24 bg-transparent text-right font-mono text-xs tabular-nums text-zinc-100 focus:outline-none"
+                />
+              </div>
             </div>
             <input
               id="sim-initial"
@@ -443,13 +460,33 @@ export function ProjectionsView({
 
           {/* Monthly Contribution */}
           <div>
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between gap-3 text-xs">
               <label htmlFor="sim-monthly" className="text-zinc-300">
                 Aporte mensal recorrente
               </label>
-              <span className="font-mono tabular-nums text-zinc-100">
-                {formatBRL(monthlyContribution)} / mês
-              </span>
+              <div className="flex items-center rounded-md bg-[#09090B] border border-[#2C2C35] px-2 py-1 focus-within:border-violet-500">
+                <span className="text-[11px] font-mono text-zinc-500 mr-1 select-none">
+                  R$
+                </span>
+                <input
+                  id="sim-monthly-number"
+                  type="number"
+                  min={0}
+                  step={50}
+                  aria-label="Valor exato do aporte mensal em reais"
+                  value={monthlyContribution}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setMonthlyContribution(
+                      Number.isFinite(val) && val >= 0 ? val : 0
+                    );
+                  }}
+                  className="w-20 bg-transparent text-right font-mono text-xs tabular-nums text-zinc-100 focus:outline-none"
+                />
+                <span className="text-[11px] font-mono text-zinc-500 ml-1 select-none">
+                  /mês
+                </span>
+              </div>
             </div>
             <input
               id="sim-monthly"
@@ -487,13 +524,33 @@ export function ProjectionsView({
 
           {/* FIRE Passive Income Target */}
           <div>
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between gap-3 text-xs">
               <label htmlFor="sim-fire-target" className="text-zinc-300">
                 Meta de independência (renda passiva)
               </label>
-              <span className="font-mono tabular-nums text-zinc-100">
-                {formatBRL(targetPassiveIncome)} / mês
-              </span>
+              <div className="flex items-center rounded-md bg-[#09090B] border border-[#2C2C35] px-2 py-1 focus-within:border-violet-500">
+                <span className="text-[11px] font-mono text-zinc-500 mr-1 select-none">
+                  R$
+                </span>
+                <input
+                  id="sim-fire-target-number"
+                  type="number"
+                  min={500}
+                  step={100}
+                  aria-label="Valor exato da meta de renda passiva mensal em reais"
+                  value={targetPassiveIncome}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setTargetPassiveIncome(
+                      Number.isFinite(val) && val >= 0 ? val : 0
+                    );
+                  }}
+                  className="w-20 bg-transparent text-right font-mono text-xs tabular-nums text-zinc-100 focus:outline-none"
+                />
+                <span className="text-[11px] font-mono text-zinc-500 ml-1 select-none">
+                  /mês
+                </span>
+              </div>
             </div>
             <input
               id="sim-fire-target"

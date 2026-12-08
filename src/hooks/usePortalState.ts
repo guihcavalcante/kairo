@@ -8,7 +8,10 @@ import type {
   UserSettings,
 } from '../types/finance';
 import { createInitialAppState } from '../data/seedData';
-import { validateBackupPayload } from '../utils/finance';
+import {
+  calculateWeightedAveragePurchase,
+  validateBackupPayload,
+} from '../utils/finance';
 
 const STORAGE_KEY = 'kairo_finance_portal_v2';
 const LEGACY_STORAGE_KEY = 'apice_finance_portal_v1';
@@ -122,6 +125,39 @@ export function usePortalState() {
     }));
   }, []);
 
+  const buyMoreAsset = useCallback(
+    (id: string, addedQty: number, purchasePrice: number) => {
+      if (
+        !Number.isFinite(addedQty) ||
+        addedQty <= 0 ||
+        !Number.isFinite(purchasePrice) ||
+        purchasePrice <= 0
+      ) {
+        return;
+      }
+      const todayIso = new Date().toISOString().slice(0, 10);
+      setState((prev) => ({
+        ...prev,
+        assets: prev.assets.map((asset) => {
+          if (asset.id !== id) return asset;
+          const updated = calculateWeightedAveragePurchase(
+            asset.quantity,
+            asset.averagePrice,
+            addedQty,
+            purchasePrice
+          );
+          return {
+            ...asset,
+            quantity: updated.quantity,
+            averagePrice: updated.averagePrice,
+            updatedAt: todayIso,
+          };
+        }),
+      }));
+    },
+    []
+  );
+
   const toggleLessonComplete = useCallback((lessonId: string) => {
     setState((prev) => {
       const exists = prev.completedLessons.includes(lessonId);
@@ -223,6 +259,7 @@ export function usePortalState() {
     contributeGoal,
     deleteGoal,
     addAsset,
+    buyMoreAsset,
     updateAssetThesis,
     deleteAsset,
     toggleLessonComplete,
