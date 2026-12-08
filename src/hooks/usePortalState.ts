@@ -10,14 +10,17 @@ import type {
 import { createInitialAppState } from '../data/seedData';
 import { validateBackupPayload } from '../utils/finance';
 
-const STORAGE_KEY = 'apice_finance_portal_v1';
+const STORAGE_KEY = 'kairo_finance_portal_v2';
+const LEGACY_STORAGE_KEY = 'apice_finance_portal_v1';
 
 function loadStateFromStorage(): AppState {
   if (typeof window === 'undefined') {
     return createInitialAppState();
   }
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return createInitialAppState();
     const parsed = JSON.parse(raw);
     const validated = validateBackupPayload(parsed);
@@ -41,16 +44,13 @@ export function usePortalState() {
     }
   }, [state]);
 
-  const addTransaction = useCallback(
-    (tx: Omit<Transaction, 'id'>) => {
-      const id = `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setState((prev) => ({
-        ...prev,
-        transactions: [{ ...tx, id }, ...prev.transactions],
-      }));
-    },
-    []
-  );
+  const addTransaction = useCallback((tx: Omit<Transaction, 'id'>) => {
+    const id = `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setState((prev) => ({
+      ...prev,
+      transactions: [{ ...tx, id }, ...prev.transactions],
+    }));
+  }, []);
 
   const deleteTransaction = useCallback((id: string) => {
     setState((prev) => ({
@@ -134,6 +134,53 @@ export function usePortalState() {
     });
   }, []);
 
+  const markQuizCompleted = useCallback((moduleId: string) => {
+    setState((prev) => {
+      if (prev.completedQuizzes.includes(moduleId)) return prev;
+      return {
+        ...prev,
+        completedQuizzes: [...prev.completedQuizzes, moduleId],
+      };
+    });
+  }, []);
+
+  const addWatchlistTicker = useCallback((rawTicker: string) => {
+    const normalized = rawTicker.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,7}$/.test(normalized)) {
+      return { ok: false, error: 'Informe um ticker válido da B3 (ex.: WEGE3, BOVA11).' };
+    }
+    let added = false;
+    setState((prev) => {
+      if (prev.settings.watchlistTickers.includes(normalized)) {
+        return prev;
+      }
+      added = true;
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          watchlistTickers: [...prev.settings.watchlistTickers, normalized].slice(0, 12),
+        },
+      };
+    });
+    return added
+      ? { ok: true }
+      : { ok: true, alreadyExists: true };
+  }, []);
+
+  const removeWatchlistTicker = useCallback((ticker: string) => {
+    const normalized = ticker.trim().toUpperCase();
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        watchlistTickers: prev.settings.watchlistTickers.filter(
+          (t) => t !== normalized
+        ),
+      },
+    }));
+  }, []);
+
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setState((prev) => ({
       ...prev,
@@ -179,6 +226,9 @@ export function usePortalState() {
     updateAssetThesis,
     deleteAsset,
     toggleLessonComplete,
+    markQuizCompleted,
+    addWatchlistTicker,
+    removeWatchlistTicker,
     updateSettings,
     appendChatMessages,
     clearChatHistory,

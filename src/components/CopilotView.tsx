@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  KeyRound,
   Loader2,
   Send,
   Trash2,
 } from 'lucide-react';
 import type {
   ChatMessage,
+  DiversificationInsights,
   MacroIndicators,
   PortfolioMetrics,
   SavingsGoal,
 } from '../types/finance';
 import { sendCopilotMessage } from '../services/api';
-import { formatBRL, formatPercent, type CashflowSummary } from '../utils/finance';
+import {
+  formatBRL,
+  formatPercent,
+  type CashflowSummary,
+} from '../utils/finance';
 
 interface CopilotViewProps {
   history: ChatMessage[];
@@ -20,17 +26,21 @@ interface CopilotViewProps {
   onClearHistory: () => void;
   cashflow: CashflowSummary;
   portfolio: PortfolioMetrics;
+  diversification: DiversificationInsights;
   goals: SavingsGoal[];
   macro: MacroIndicators;
+  geminiApiKey: string;
+  serverGeminiConfigured: boolean;
+  onOpenSettings: () => void;
   prefilledPrompt: string | null;
   onConsumePrefilledPrompt: () => void;
 }
 
 const STARTER_PROMPTS = [
-  'Revise minha carteira atual e aponte riscos ou concentrações nas minhas teses.',
-  'Analise minhas despesas por categoria e sugira como aumentar minha taxa de poupança.',
-  'Com a Selic atual, onde faz mais sentido alocar meu saldo disponível deste mês?',
-  'Avalie se minhas metas de economia estão compatíveis com minha capacidade de aporte.',
+  'Faça uma auditoria crítica da minha carteira: aponte riscos de concentração, alocação vs. meta e pontos fracos nas minhas teses.',
+  'Com meu Poder de Aporte mensal atual e a Selic de hoje, como devo priorizar o próximo aporte entre Renda Fixa e Renda Variável?',
+  'Analise minhas despesas por categoria e proponha um plano prático para elevar minha taxa de poupança sem cortar o essencial.',
+  'Avalie se o prazo das minhas metas de economia está coerente com a liquidez dos meus ativos atuais.',
 ];
 
 function renderSafeFormattedText(text: string) {
@@ -41,7 +51,6 @@ function renderSafeFormattedText(text: string) {
       return <div key={idx} className="h-2" />;
     }
 
-    // Simple safe inline bold parsing (**text**)
     const parts = trimmed.split(/(\*\*[^*]+\*\*)/g).map((part, pIdx) => {
       if (part.startsWith('**') && part.endsWith('**')) {
         return (
@@ -55,10 +64,15 @@ function renderSafeFormattedText(text: string) {
 
     if (trimmed.startsWith('### ') || trimmed.startsWith('## ')) {
       const headingText = trimmed.replace(/^#{2,3}\s+/, '');
+      const isChallenge = headingText
+        .toLowerCase()
+        .includes('desafio de raciocínio');
       return (
         <h4
           key={idx}
-          className="mt-3 mb-1 text-sm font-semibold text-zinc-100"
+          className={`mt-3.5 mb-1 text-sm font-semibold ${
+            isChallenge ? 'text-violet-300' : 'text-zinc-100'
+          }`}
         >
           {headingText}
         </h4>
@@ -69,7 +83,17 @@ function renderSafeFormattedText(text: string) {
       return (
         <div key={idx} className="flex items-start gap-2 pl-1 my-1">
           <span className="text-violet-400 mt-0.5 select-none">•</span>
-          <span className="flex-1">{parts.slice(0).map((p, i) => (i === 0 && typeof p.props.children === 'string' ? <span key={i}>{p.props.children.replace(/^[-*]\s+/, '')}</span> : p))}</span>
+          <span className="flex-1">
+            {parts.map((p, i) =>
+              i === 0 && typeof p.props.children === 'string' ? (
+                <span key={i}>
+                  {p.props.children.replace(/^[-*]\s+/, '')}
+                </span>
+              ) : (
+                p
+              )
+            )}
+          </span>
         </div>
       );
     }
@@ -88,8 +112,12 @@ export function CopilotView({
   onClearHistory,
   cashflow,
   portfolio,
+  diversification,
   goals,
   macro,
+  geminiApiKey,
+  serverGeminiConfigured,
+  onOpenSettings,
   prefilledPrompt,
   onConsumePrefilledPrompt,
 }: CopilotViewProps) {
@@ -97,6 +125,9 @@ export function CopilotView({
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const hasBrowserKey = geminiApiKey.trim().length > 0;
+  const isEngineReady = hasBrowserKey || serverGeminiConfigured;
 
   useEffect(() => {
     if (prefilledPrompt) {
@@ -123,6 +154,7 @@ export function CopilotView({
       totalEntradasBRL: cashflow.totalIncome,
       totalSaidasBRL: cashflow.totalExpense,
       saldoDisponivelBRL: cashflow.netBalance,
+      poderDeAporteMensalBRL: cashflow.investablePower,
       taxaPoupancaPct: Number(cashflow.savingsRatePct.toFixed(1)),
       gastosPorCategoria: cashflow.categoryBreakdown.map((c) => ({
         categoria: c.category,
@@ -136,6 +168,23 @@ export function CopilotView({
       alvoBRL: g.targetAmount,
       prazo: g.deadline,
     })),
+    alocacaoAtualVsAlvo: {
+      rendaFixaAtualPct: Number(diversification.fixedIncomePct.toFixed(1)),
+      rendaVariavelAtualPct: Number(
+        diversification.variableIncomePct.toFixed(1)
+      ),
+      metaRendaFixaPct: diversification.targetFixedIncomePct,
+      metaRendaVariavelPct: diversification.targetVariableIncomePct,
+      acaoRebalanceamento: diversification.rebalanceAction,
+      diferencaRebalanceamentoBRL: Number(
+        diversification.rebalanceGapBRL.toFixed(2)
+      ),
+      alertaConcentracaoAtivoUnico: diversification.hasConcentrationRisk,
+      maiorPosicao: diversification.topHoldingTicker,
+      pesoMaiorPosicaoPct: Number(
+        diversification.topHoldingWeightPct.toFixed(1)
+      ),
+    },
     carteiraInvestimentos: {
       valorMercadoTotalBRL: Number(portfolio.totalMarketValue.toFixed(2)),
       resultadoTotalBRL: Number(portfolio.totalGainValue.toFixed(2)),
@@ -177,13 +226,14 @@ export function CopilotView({
       message: text,
       history: [...history, userMsg].slice(-10),
       context: buildFinancialContext(),
+      geminiApiKey,
     });
 
     setSending(false);
 
     if (res.error || !res.reply) {
       setErrorMsg(
-        res.error ?? 'Não foi possível obter resposta do Copiloto IA.'
+        res.error ?? 'Não foi possível obter resposta do Copiloto Kairo.'
       );
       return;
     }
@@ -203,26 +253,52 @@ export function CopilotView({
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-[#232329] bg-[#0E0E12]">
         <div>
           <h2 className="text-base font-semibold text-[#F4F4F5]">
-            Copiloto Financeiro Contextual
+            Copiloto Kairo · Mentor Estratégico
           </h2>
           <div className="mt-0.5 text-xs text-zinc-400 tabular-nums">
-            Contexto sincronizado: Carteira {formatBRL(portfolio.totalMarketValue)}{' '}
-            · Saldo {formatBRL(cashflow.netBalance)} · Selic{' '}
-            {formatPercent(macro.selicMeta)} · {portfolio.enrichedAssets.length}{' '}
-            teses ativas
+            Sincronizado: Carteira {formatBRL(portfolio.totalMarketValue)} ·
+            Poder de Aporte {formatBRL(cashflow.investablePower)} · Selic{' '}
+            {formatPercent(macro.selicMeta)} · RF{' '}
+            {diversification.fixedIncomePct.toFixed(0)}%/RV{' '}
+            {diversification.variableIncomePct.toFixed(0)}%
           </div>
         </div>
 
-        {history.length > 0 && (
-          <button
-            type="button"
-            onClick={onClearHistory}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#2C2C35] px-3 py-1.5 text-xs font-medium text-zinc-400 hover:bg-[#191920] hover:text-zinc-200 transition-colors whitespace-nowrap"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Limpar conversa</span>
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {hasBrowserKey ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="text-xs font-mono text-emerald-400 hover:text-emerald-300 transition-colors whitespace-nowrap"
+            >
+              Chave pessoal ativa
+            </button>
+          ) : serverGeminiConfigured ? (
+            <span className="text-xs font-mono text-zinc-400 whitespace-nowrap">
+              Servidor Kairo
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/15 transition-colors whitespace-nowrap"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Configurar GEMINI_API_KEY</span>
+            </button>
+          )}
+
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearHistory}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2C2C35] px-3 py-1.5 text-xs font-medium text-zinc-400 hover:bg-[#191920] hover:text-zinc-200 transition-colors whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Limpar conversa</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Messages Feed */}
@@ -233,13 +309,30 @@ export function CopilotView({
         {history.length === 0 ? (
           <div className="h-full flex flex-col justify-center max-w-2xl mx-auto">
             <h3 className="text-lg font-semibold text-[#F4F4F5]">
-              Como posso ajudar na sua estratégia hoje?
+              Mentor Kairo pronto para analisar sua estratégia
             </h3>
             <p className="mt-1.5 text-sm text-zinc-400 leading-relaxed">
-              Todas as suas perguntas já incluem automaticamente seus gastos por
-              categoria, metas, divisão da carteira, teses registradas e a taxa
-              Selic atual do Banco Central.
+              Todas as respostas consideram seu Poder de Aporte mensal, divisão
+              Renda Fixa vs. Renda Variável, teses cadastradas e a taxa Selic
+              real do Banco Central — sempre apontando riscos e encerrando com
+              um desafio de raciocínio.
             </p>
+
+            {!isEngineReady && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#16161C] border border-[#2A2A34] px-4 py-3 text-xs text-zinc-300">
+                <span>
+                  Para conversar no GitHub Pages ou navegador estático, cole sua
+                  chave gratuita <strong className="text-zinc-100">GEMINI_API_KEY</strong> em Configurações.
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="text-violet-400 hover:text-violet-300 font-medium whitespace-nowrap"
+                >
+                  Configurar agora
+                </button>
+              </div>
+            )}
 
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {STARTER_PROMPTS.map((prompt) => (
@@ -266,7 +359,7 @@ export function CopilotView({
                   }`}
                 >
                   <div className="text-[11px] text-zinc-500 mb-1">
-                    {isUser ? 'Você' : 'Copiloto Ápice'}
+                    {isUser ? 'Você' : 'Copiloto Kairo'}
                   </div>
                   <div
                     className={`rounded-xl px-4 py-3 text-sm max-w-[90%] ${
@@ -284,7 +377,9 @@ export function CopilotView({
             {sending && (
               <div className="flex items-center gap-2 text-xs text-zinc-400">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />
-                <span>Analisando sua carteira e indicadores macro...</span>
+                <span>
+                  Mentor Kairo analisando sua carteira, riscos e indicadores...
+                </span>
               </div>
             )}
           </div>
@@ -295,10 +390,19 @@ export function CopilotView({
       {errorMsg && (
         <div
           role="alert"
-          className="mx-6 mb-3 flex items-start gap-2 rounded-lg bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300"
+          className="mx-6 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300"
         >
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
+          <div className="flex items-start gap-2 flex-1 min-w-[200px]">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="text-violet-300 hover:text-violet-200 font-medium whitespace-nowrap"
+          >
+            Abrir Configurações
+          </button>
         </div>
       )}
 
@@ -312,7 +416,7 @@ export function CopilotView({
       >
         <div className="max-w-3xl mx-auto flex items-center gap-3">
           <label htmlFor="copilot-input" className="sr-only">
-            Digite sua pergunta para o Copiloto Financeiro
+            Digite sua pergunta para o Copiloto Kairo
           </label>
           <input
             id="copilot-input"
@@ -320,13 +424,13 @@ export function CopilotView({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={sending}
-            placeholder="Pergunte sobre sua carteira, gastos, renda fixa ou estratégia..."
+            placeholder="Pergunte ao Mentor Kairo sobre sua carteira, riscos, alocação ou gastos..."
             className="flex-1 rounded-lg bg-[#09090B] border border-[#2C2C35] px-4 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none disabled:opacity-60"
           />
           <button
             type="submit"
             disabled={sending || !input.trim()}
-            aria-label="Enviar mensagem ao Copiloto"
+            aria-label="Enviar mensagem ao Copiloto Kairo"
             className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-violet-500 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
           >
             <Send className="h-3.5 w-3.5" />

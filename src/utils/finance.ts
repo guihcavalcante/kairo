@@ -1,6 +1,7 @@
 import type {
   AppState,
   AssetClass,
+  DiversificationInsights,
   EnrichedAsset,
   ExpenseCategory,
   MarketQuote,
@@ -19,6 +20,12 @@ export const ASSET_CLASS_COLORS: Record<AssetClass, string> = {
   'FIIs': '#F59E0B',
   'ETFs': '#EC4899',
 };
+
+export function isFixedIncomeClass(assetClass: AssetClass): boolean {
+  return (
+    assetClass === 'Tesouro Direto' || assetClass === 'CDB / Renda Fixa'
+  );
+}
 
 export function formatBRL(value: number): string {
   const safe = Number.isFinite(value) ? value : 0;
@@ -66,6 +73,7 @@ export interface CashflowSummary {
   totalIncome: number;
   totalExpense: number;
   netBalance: number;
+  investablePower: number;
   savingsRatePct: number;
   categoryBreakdown: CategoryBreakdownItem[];
 }
@@ -96,6 +104,7 @@ export function calculateCashflowSummary(
   }
 
   const netBalance = totalIncome - totalExpense;
+  const investablePower = Math.max(0, netBalance);
   const savingsRatePct =
     totalIncome > 0
       ? Math.round(((totalIncome - totalExpense) / totalIncome) * 10000) / 100
@@ -115,6 +124,7 @@ export function calculateCashflowSummary(
     totalIncome,
     totalExpense,
     netBalance,
+    investablePower,
     savingsRatePct,
     categoryBreakdown,
   };
@@ -200,6 +210,70 @@ export function calculatePortfolioMetrics(
   };
 }
 
+export function calculateDiversificationInsights(
+  metrics: PortfolioMetrics,
+  targetFixedIncomePct: number
+): DiversificationInsights {
+  const safeTargetRF = Math.max(0, Math.min(100, Math.round(targetFixedIncomePct)));
+  const safeTargetRV = 100 - safeTargetRF;
+
+  let fixedIncomeValue = 0;
+  let variableIncomeValue = 0;
+
+  for (const asset of metrics.enrichedAssets) {
+    if (isFixedIncomeClass(asset.assetClass)) {
+      fixedIncomeValue += asset.marketValue;
+    } else {
+      variableIncomeValue += asset.marketValue;
+    }
+  }
+
+  const total = metrics.totalMarketValue;
+  const fixedIncomePct = total > 0 ? (fixedIncomeValue / total) * 100 : 0;
+  const variableIncomePct = total > 0 ? (variableIncomeValue / total) * 100 : 0;
+
+  const rfDeltaPct = fixedIncomePct - safeTargetRF; // negative means RF is below target
+  let rebalanceAction: 'aportar_rf' | 'aportar_rv' | 'equilibrado' = 'equilibrado';
+  if (total > 0 && Math.abs(rfDeltaPct) >= 2.5) {
+    rebalanceAction = rfDeltaPct < 0 ? 'aportar_rf' : 'aportar_rv';
+  }
+
+  const rebalanceGapPct = Math.abs(rfDeltaPct);
+  const targetRFValue = total * (safeTargetRF / 100);
+  const rebalanceGapBRL = Math.abs(fixedIncomeValue - targetRFValue);
+
+  // Concentration risk focuses on variable-income single holdings > 25% of total portfolio
+  const topVariableAsset = metrics.enrichedAssets.find(
+    (a) => !isFixedIncomeClass(a.assetClass)
+  );
+  const topHolding = metrics.enrichedAssets[0] ?? null;
+
+  const hasConcentrationRisk = Boolean(
+    topVariableAsset && topVariableAsset.weightPercent > 25
+  );
+
+  const documentedThesesCount = metrics.enrichedAssets.filter(
+    (a) => a.thesis.trim().length >= 15
+  ).length;
+
+  return {
+    fixedIncomeValue,
+    variableIncomeValue,
+    fixedIncomePct,
+    variableIncomePct,
+    targetFixedIncomePct: safeTargetRF,
+    targetVariableIncomePct: safeTargetRV,
+    rebalanceAction,
+    rebalanceGapPct,
+    rebalanceGapBRL,
+    topHoldingTicker: topHolding?.ticker ?? null,
+    topHoldingWeightPct: topHolding?.weightPercent ?? 0,
+    hasConcentrationRisk,
+    documentedThesesCount,
+    classesCoveredCount: metrics.allocationByClass.length,
+  };
+}
+
 export function annualToMonthlyRate(annualRatePct: number): number {
   const annualDecimal = annualRatePct / 100;
   if (annualDecimal <= -1) return 0;
@@ -233,7 +307,6 @@ export function calculateCompoundProjection(
     : input.annualNominalRatePct;
 
   const monthlyRate = annualToMonthlyRate(effectiveAnnualRatePct);
-  // Safe sustainable monthly real yield rate for passive income estimate (uses real rate when > 0, floored at 0.33% m / ~4% a.a.)
   const passiveMonthlyRate = Math.max(
     annualToMonthlyRate(
       Math.max(
@@ -386,7 +459,6 @@ export function calculateEmergencyFund(
 ): EmergencyFundCalc {
   const targetAmount = Math.max(0, monthlyExpenses) * Math.max(1, monthsCoverage);
   const monthlyRate = annualToMonthlyRate(annualCdiPct);
-  // Net after 15% long-term IR estimate
   const monthlyNetYieldAtCdi = targetAmount * monthlyRate * 0.85;
   const monthsToBuild =
     monthlySurplus > 0 ? Math.ceil(targetAmount / monthlySurplus) : null;
@@ -396,6 +468,14 @@ export function calculateEmergencyFund(
     monthlyNetYieldAtCdi,
     monthsToBuild,
   };
+}
+
+export function getAcademyRank(completedCount: number, quizzesCount: number): string {
+  const totalPoints = completedCount + quizzesCount;
+  if (totalPoints >= 14) return 'Estrategista';
+  if (totalPoints >= 9) return 'Investidor Consistente';
+  if (totalPoints >= 4) return 'Em Evolução';
+  return 'Fundamentos';
 }
 
 export function validateBackupPayload(raw: unknown): {
@@ -427,8 +507,14 @@ export function validateBackupPayload(raw: unknown): {
     };
   }
 
+  const targetRF =
+    typeof candidate.settings?.targetFixedIncomePct === 'number' &&
+    Number.isFinite(candidate.settings.targetFixedIncomePct)
+      ? Math.max(0, Math.min(100, Math.round(candidate.settings.targetFixedIncomePct)))
+      : 55;
+
   const sanitized: AppState = {
-    version: typeof candidate.version === 'number' ? candidate.version : 1,
+    version: 2,
     transactions: candidate.transactions.filter(
       (t) =>
         t &&
@@ -455,16 +541,25 @@ export function validateBackupPayload(raw: unknown): {
     completedLessons: Array.isArray(candidate.completedLessons)
       ? candidate.completedLessons.filter((l): l is string => typeof l === 'string')
       : [],
+    completedQuizzes: Array.isArray(candidate.completedQuizzes)
+      ? candidate.completedQuizzes.filter((q): q is string => typeof q === 'string')
+      : [],
     settings: {
       brapiToken:
         typeof candidate.settings?.brapiToken === 'string'
           ? candidate.settings.brapiToken
           : '',
+      geminiApiKey:
+        typeof candidate.settings?.geminiApiKey === 'string'
+          ? candidate.settings.geminiApiKey
+          : '',
       watchlistTickers: Array.isArray(candidate.settings?.watchlistTickers)
-        ? candidate.settings.watchlistTickers.filter(
-            (t): t is string => typeof t === 'string'
-          )
+        ? candidate.settings.watchlistTickers
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.trim().toUpperCase())
+            .filter((t) => /^[A-Z0-9]{4,7}$/.test(t))
         : ['PETR4', 'VALE3', 'ITUB4', 'MGLU3'],
+      targetFixedIncomePct: targetRF,
       preferredRatePreset:
         candidate.settings?.preferredRatePreset ?? 'cdi_100',
     },

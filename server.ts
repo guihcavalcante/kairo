@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
+import { buildKairoMentorSystemInstruction } from './src/utils/copilotPrompt.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,7 +56,7 @@ async function fetchBcbSeriesLastValue(
   const res = await fetch(url, {
     headers: {
       Accept: 'application/json',
-      'User-Agent': 'ApiceFinancePortal/1.0',
+      'User-Agent': 'KairoFinancePortal/2.0',
     },
     signal: AbortSignal.timeout(6500),
   });
@@ -82,7 +83,7 @@ async function fetchSingleBrapiQuote(
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    'User-Agent': 'ApiceFinancePortal/1.0',
+    'User-Agent': 'KairoFinancePortal/2.0',
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -344,6 +345,9 @@ async function startServer() {
         }
         res.json({
           quotes,
+          unavailableTickers: requestedTickers.filter(
+            (t) => !quotes[t]
+          ),
           mode: 'public_fallback',
           warning:
             'Token brapi.dev recusado ou expirado. Exibindo cotações públicas (PETR4, VALE3, ITUB4, MGLU3).',
@@ -352,6 +356,10 @@ async function startServer() {
         return;
       }
 
+      const unavailableTickers = hasToken
+        ? failedTickers
+        : requestedTickers.filter((t) => !PUBLIC_BRAPI_TICKERS.includes(t));
+
       let warning: string | null = null;
       if (Object.keys(quotes).length === 0) {
         warning = rateLimited
@@ -359,13 +367,16 @@ async function startServer() {
           : 'API da brapi.dev indisponível no momento. Exibindo valores de referência cadastrados.';
       } else if (!hasToken) {
         warning =
-          'Modo público brapi.dev ativo (PETR4, VALE3, ITUB4, MGLU3). Adicione seu token gratuito em Configurações para buscar qualquer ativo da B3.';
+          unavailableTickers.length > 0
+            ? `Modo público ativo (PETR4, VALE3, ITUB4, MGLU3). Para cotação ao vivo de ${unavailableTickers.join(', ')}, adicione seu token gratuito da brapi.dev em Configurações.`
+            : 'Modo público brapi.dev ativo (PETR4, VALE3, ITUB4, MGLU3). Adicione seu token gratuito em Configurações para buscar qualquer ativo da B3.';
       } else if (failedTickers.length > 0) {
         warning = `Alguns ativos não retornaram cotação ao vivo: ${failedTickers.join(', ')}.`;
       }
 
       res.json({
         quotes,
+        unavailableTickers,
         mode:
           Object.keys(quotes).length === 0
             ? 'offline'
@@ -378,6 +389,7 @@ async function startServer() {
     } catch {
       res.json({
         quotes: {},
+        unavailableTickers: requestedTickers,
         mode: 'offline',
         warning:
           'Não foi possível conectar à brapi.dev agora. Usando preços cadastrados na carteira.',
@@ -405,29 +417,14 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         error:
-          'Copiloto IA aguardando chave GEMINI_API_KEY no servidor. Verifique Settings > Secrets no AI Studio.',
+          'Copiloto IA sem chave no servidor. Cole sua chave pessoal GEMINI_API_KEY em Configurações para usar imediatamente.',
       });
       return;
     }
 
-    const contextSummary = JSON.stringify(body.context ?? {}, null, 2).slice(
-      0,
-      10000
+    const systemInstruction = buildKairoMentorSystemInstruction(
+      body.context ?? {}
     );
-
-    const systemInstruction = [
-      'Você é o Copiloto Financeiro do Ápice, um educador financeiro e analista CFP-nível brasileiro.',
-      'Responda sempre em Português do Brasil com clareza, objetividade, rigor matemático e tom calmo e direto.',
-      'Você tem acesso ao retrato financeiro real do usuário abaixo (fluxo de caixa, despesas por categoria, saldo disponível, metas de economia, carteira com cotações e teses de investimento, e taxa Selic/CDI real do Banco Central).',
-      'Regras importantes:',
-      '- Sempre referencie os números reais, ativos e teses do usuário quando fizer sentido.',
-      '- Estruture respostas curtas e escaneáveis (use subtítulos curtos, listas e valores em R$ / %).',
-      '- Seja estritamente educacional: apresente prós, contras, riscos e trade-offs sem fazer promessa de rentabilidade garantida.',
-      '- Se o usuário pedir revisão de carteira ou teses, critique de forma construtiva apontando concentração, liquidez, risco macro e coerência com o prazo das metas.',
-      '',
-      'CONTEXTO FINANCEIRO ATUAL DO USUÁRIO:',
-      contextSummary,
-    ].join('\n');
 
     const safeHistory = Array.isArray(body.history)
       ? body.history
@@ -524,11 +521,11 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Apice server running at http://0.0.0.0:${PORT}`);
+    console.log(`Kairo server running at http://0.0.0.0:${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start Apice server:', err);
+  console.error('Failed to start Kairo server:', err);
   process.exit(1);
 });

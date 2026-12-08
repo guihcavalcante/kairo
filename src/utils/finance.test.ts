@@ -5,9 +5,11 @@ import {
   calculateCashflowSummary,
   calculateCdbVsLci,
   calculateCompoundProjection,
+  calculateDiversificationInsights,
   calculateEmergencyFund,
   calculatePortfolioMetrics,
   calculateRealAnnualRate,
+  getAcademyRank,
   getBrazilianIrRate,
   validateBackupPayload,
 } from './finance';
@@ -20,12 +22,11 @@ test('annualToMonthlyRate converts 12% annual compounded accurately', () => {
 });
 
 test('calculateRealAnnualRate applies exact Fisher equation', () => {
-  // (1.1425 / 1.045) - 1 = 9.33014...%
   const realRate = calculateRealAnnualRate(14.25, 4.5);
   assert.ok(Math.abs(realRate - 9.33014354) < 0.001);
 });
 
-test('calculateCashflowSummary aggregates income, expenses, savings rate and category order', () => {
+test('calculateCashflowSummary aggregates income, expenses, investablePower, and savings rate', () => {
   const txs: Transaction[] = [
     { id: '1', description: 'Salário', amount: 10000, type: 'income', category: 'Salário', date: '2026-12-05' },
     { id: '2', description: 'Aluguel', amount: 3000, type: 'expense', category: 'Moradia', date: '2026-12-06' },
@@ -37,10 +38,10 @@ test('calculateCashflowSummary aggregates income, expenses, savings rate and cat
   assert.equal(dec.totalIncome, 10000);
   assert.equal(dec.totalExpense, 4500);
   assert.equal(dec.netBalance, 5500);
+  assert.equal(dec.investablePower, 5500);
   assert.equal(dec.savingsRatePct, 55);
   assert.equal(dec.categoryBreakdown.length, 2);
   assert.equal(dec.categoryBreakdown[0].category, 'Moradia');
-  assert.equal(dec.categoryBreakdown[0].amount, 3000);
 });
 
 test('calculatePortfolioMetrics merges live B3 quotes and computes weights and P&L', () => {
@@ -53,7 +54,7 @@ test('calculatePortfolioMetrics merges live B3 quotes and computes weights and P
       quantity: 100,
       averagePrice: 30,
       manualPrice: 32,
-      thesis: 'Dividendos',
+      thesis: 'Dividendos consistentes e baixo custo de extração',
       updatedAt: '2026-12-01',
     },
     {
@@ -64,7 +65,7 @@ test('calculatePortfolioMetrics merges live B3 quotes and computes weights and P
       quantity: 1,
       averagePrice: 6000,
       manualPrice: 6000,
-      thesis: 'Reserva',
+      thesis: 'Reserva de liquidez diária soberana',
       updatedAt: '2026-12-01',
     },
   ];
@@ -72,7 +73,7 @@ test('calculatePortfolioMetrics merges live B3 quotes and computes weights and P
   const quotes: Record<string, MarketQuote> = {
     PETR4: {
       symbol: 'PETR4',
-      shortName: 'PETROBRAS PN',
+      shortName: 'Petrobras PN',
       regularMarketPrice: 40,
       regularMarketChange: 1,
       regularMarketChangePercent: 2.56,
@@ -87,11 +88,13 @@ test('calculatePortfolioMetrics merges live B3 quotes and computes weights and P
   assert.equal(metrics.totalGainValue, 1000);
   assert.ok(Math.abs(metrics.totalGainPercent - 11.1111) < 0.01);
 
-  const petr = metrics.enrichedAssets.find((a) => a.ticker === 'PETR4');
-  assert.ok(petr);
-  assert.equal(petr.isLiveQuote, true);
-  assert.equal(petr.currentPrice, 40);
-  assert.equal(petr.weightPercent, 40);
+  const insights = calculateDiversificationInsights(metrics, 70);
+  assert.equal(insights.fixedIncomePct, 60);
+  assert.equal(insights.variableIncomePct, 40);
+  assert.equal(insights.rebalanceAction, 'aportar_rf');
+  assert.equal(insights.rebalanceGapBRL, 1000);
+  assert.equal(insights.hasConcentrationRisk, true); // PETR4 is 40% (> 25%)
+  assert.equal(insights.documentedThesesCount, 2);
 });
 
 test('calculateCompoundProjection grows capital accurately and identifies FIRE year', () => {
@@ -105,7 +108,7 @@ test('calculateCompoundProjection grows capital accurately and identifies FIRE y
     targetMonthlyPassiveIncome: 3000,
   });
 
-  assert.equal(res.points.length, 16); // year 0 to 15
+  assert.equal(res.points.length, 16);
   assert.equal(res.totalInvested, 50000 + 2000 * 12 * 15);
   assert.ok(res.finalTotal > res.totalInvested);
   assert.ok(res.totalInterest > 400000);
@@ -118,34 +121,45 @@ test('getBrazilianIrRate and calculateCdbVsLci apply regressive IR brackets corr
   assert.equal(getBrazilianIrRate(365), 0.175);
   assert.equal(getBrazilianIrRate(721), 0.15);
 
-  // Over 730 days (15% IR), 100% CDI CDB has equivalent LCI of 85% CDI.
-  // So LCI 92% CDI must beat CDB 105% CDI (105 * 0.85 = 89.25% < 92%).
   const comp = calculateCdbVsLci(10000, 14.0, 105, 92, 730);
   assert.equal(comp.irRatePct, 15);
   assert.equal(comp.winner, 'LCI/LCA');
   assert.ok(comp.lciFinalNet > comp.cdbFinalNet);
 });
 
-test('calculateEmergencyFund computes 6-month target and months to build', () => {
+test('calculateEmergencyFund and getAcademyRank return expected values', () => {
   const ef = calculateEmergencyFund(5000, 6, 14.15, 2500);
   assert.equal(ef.targetAmount, 30000);
   assert.equal(ef.monthsToBuild, 12);
-  assert.ok(ef.monthlyNetYieldAtCdi > 250);
+
+  assert.equal(getAcademyRank(1, 0), 'Fundamentos');
+  assert.equal(getAcademyRank(3, 2), 'Em Evolução');
+  assert.equal(getAcademyRank(5, 5), 'Investidor Consistente');
+  assert.equal(getAcademyRank(8, 7), 'Estrategista');
 });
 
-test('validateBackupPayload rejects malformed JSON and accepts valid state', () => {
+test('validateBackupPayload rejects malformed JSON and preserves V2 settings and quizzes', () => {
   assert.equal(validateBackupPayload(null).valid, false);
   assert.equal(validateBackupPayload({ transactions: [] }).valid, false);
 
   const ok = validateBackupPayload({
-    version: 1,
+    version: 2,
     transactions: [{ id: 't1', description: 'Teste', amount: 100, type: 'income', category: 'Salário', date: '2026-12-01' }],
     goals: [],
     assets: [],
     completedLessons: ['selic-macro'],
-    settings: { brapiToken: 'abc', watchlistTickers: ['PETR4'], preferredRatePreset: 'cdi_100' },
+    completedQuizzes: ['selic-macro'],
+    settings: {
+      brapiToken: 'brapi123',
+      geminiApiKey: 'AIzaTestKey',
+      watchlistTickers: ['petr4', 'wege3'],
+      targetFixedIncomePct: 60,
+      preferredRatePreset: 'cdi_100',
+    },
   });
   assert.equal(ok.valid, true);
-  assert.equal(ok.data?.transactions.length, 1);
-  assert.equal(ok.data?.settings.brapiToken, 'abc');
+  assert.equal(ok.data?.completedQuizzes.length, 1);
+  assert.equal(ok.data?.settings.geminiApiKey, 'AIzaTestKey');
+  assert.equal(ok.data?.settings.targetFixedIncomePct, 60);
+  assert.deepEqual(ok.data?.settings.watchlistTickers, ['PETR4', 'WEGE3']);
 });

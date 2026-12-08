@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Edit3,
+  Plus,
   RefreshCw,
   Trash2,
   X,
@@ -19,6 +22,7 @@ import {
 } from 'recharts';
 import type {
   AssetClass,
+  DiversificationInsights,
   MarketQuote,
   PortfolioAsset,
   PortfolioMetrics,
@@ -35,11 +39,21 @@ const ASSET_CLASSES: AssetClass[] = [
 
 interface PortfolioViewProps {
   metrics: PortfolioMetrics;
+  diversification: DiversificationInsights;
   quotes: Record<string, MarketQuote>;
+  unavailableTickers: string[];
+  watchlistTickers: string[];
   quotesMode: 'authenticated' | 'public_fallback' | 'offline';
   quotesWarning: string | null;
   loadingQuotes: boolean;
   onRefreshQuotes: () => void;
+  onUpdateTargetFixedIncome: (pct: number) => void;
+  onAddWatchlistTicker: (ticker: string) => {
+    ok: boolean;
+    error?: string;
+    alreadyExists?: boolean;
+  };
+  onRemoveWatchlistTicker: (ticker: string) => void;
   onAddAsset: (asset: Omit<PortfolioAsset, 'id' | 'updatedAt'>) => void;
   onUpdateThesis: (id: string, thesis: string) => void;
   onDeleteAsset: (id: string) => void;
@@ -49,11 +63,17 @@ interface PortfolioViewProps {
 
 export function PortfolioView({
   metrics,
+  diversification,
   quotes,
+  unavailableTickers,
+  watchlistTickers,
   quotesMode,
   quotesWarning,
   loadingQuotes,
   onRefreshQuotes,
+  onUpdateTargetFixedIncome,
+  onAddWatchlistTicker,
+  onRemoveWatchlistTicker,
   onAddAsset,
   onUpdateThesis,
   onDeleteAsset,
@@ -66,6 +86,10 @@ export function PortfolioView({
   const [editingThesisId, setEditingThesisId] = useState<string | null>(null);
   const [thesisDraft, setThesisDraft] = useState('');
   const [classFilter, setClassFilter] = useState<'all' | AssetClass>('all');
+
+  // Watchlist add state
+  const [watchlistInput, setWatchlistInput] = useState('');
+  const [watchlistError, setWatchlistError] = useState('');
 
   // New Asset Modal
   const [assetModalOpen, setAssetModalOpen] = useState(false);
@@ -84,8 +108,9 @@ export function PortfolioView({
   const [thesis, setThesis] = useState('');
   const [formError, setFormError] = useState('');
 
-  const liveQuotesList = Object.values(quotes).sort((a, b) =>
-    a.symbol.localeCompare(b.symbol)
+  // Unified radar rows: watchlist tickers first, plus any live quotes returned
+  const radarSymbols = Array.from(
+    new Set([...watchlistTickers, ...Object.keys(quotes)])
   );
 
   const visibleAssets = metrics.enrichedAssets.filter((a) =>
@@ -103,6 +128,17 @@ export function PortfolioView({
     if (!trimmed) return;
     onUpdateThesis(id, trimmed);
     setEditingThesisId(null);
+  };
+
+  const handleWatchlistSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = onAddWatchlistTicker(watchlistInput);
+    if (!res.ok) {
+      setWatchlistError(res.error ?? 'Ticker inválido.');
+      return;
+    }
+    setWatchlistInput('');
+    setWatchlistError('');
   };
 
   const handleAssetSubmit = (e: React.FormEvent) => {
@@ -221,7 +257,234 @@ export function PortfolioView({
         </div>
       </section>
 
-      {/* Allocation + Live B3 Market Panel */}
+      {/* V2 Upgrade: Actual vs Target Allocation (RF vs RV) + Diversification Insights */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+        <div className="xl:col-span-7 min-w-0 rounded-xl bg-[#111114] border border-[#232329] p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-[#232329]">
+              <div>
+                <h2 className="text-base font-semibold text-[#F4F4F5]">
+                  Alocação atual vs. alocação alvo
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Equilíbrio estratégico entre Renda Fixa e Renda Variável
+                </p>
+              </div>
+              <span className="font-mono text-xs tabular-nums text-violet-300">
+                Meta: {diversification.targetFixedIncomePct}% RF ·{' '}
+                {diversification.targetVariableIncomePct}% RV
+              </span>
+            </div>
+
+            <div className="mt-5 space-y-5">
+              {/* Renda Fixa Bar */}
+              <div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-zinc-200">
+                    Renda Fixa (Tesouro Direto + CDB)
+                  </span>
+                  <span className="font-mono tabular-nums text-zinc-300">
+                    Atual {diversification.fixedIncomePct.toFixed(1).replace('.', ',')}% · Alvo{' '}
+                    {diversification.targetFixedIncomePct}%
+                  </span>
+                </div>
+                <div className="mt-2 relative h-2.5 w-full rounded-full bg-[#1C1C22] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-violet-500 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, diversification.fixedIncomePct)}%`,
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-0 bottom-0 w-0.5 bg-zinc-100"
+                    style={{
+                      left: `${Math.min(99, diversification.targetFixedIncomePct)}%`,
+                    }}
+                  />
+                </div>
+                <div className="mt-1 text-[11px] font-mono tabular-nums text-zinc-500">
+                  {formatBRL(diversification.fixedIncomeValue)}
+                </div>
+              </div>
+
+              {/* Renda Variável Bar */}
+              <div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-zinc-200">
+                    Renda Variável (Ações + FIIs + ETFs)
+                  </span>
+                  <span className="font-mono tabular-nums text-zinc-300">
+                    Atual {diversification.variableIncomePct.toFixed(1).replace('.', ',')}% · Alvo{' '}
+                    {diversification.targetVariableIncomePct}%
+                  </span>
+                </div>
+                <div className="mt-2 relative h-2.5 w-full rounded-full bg-[#1C1C22] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, diversification.variableIncomePct)}%`,
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-0 bottom-0 w-0.5 bg-zinc-100"
+                    style={{
+                      left: `${Math.min(99, diversification.targetVariableIncomePct)}%`,
+                    }}
+                  />
+                </div>
+                <div className="mt-1 text-[11px] font-mono tabular-nums text-zinc-500">
+                  {formatBRL(diversification.variableIncomeValue)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Target Slider + Rebalance Guidance */}
+          <div className="mt-6 pt-4 border-t border-[#232329] space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <label
+                htmlFor="target-rf-slider"
+                className="text-xs font-medium text-zinc-300"
+              >
+                Ajustar meta de Renda Fixa
+              </label>
+              <span className="font-mono text-xs tabular-nums text-zinc-200">
+                {diversification.targetFixedIncomePct}% RF /{' '}
+                {diversification.targetVariableIncomePct}% RV
+              </span>
+            </div>
+            <input
+              id="target-rf-slider"
+              type="range"
+              min={10}
+              max={90}
+              step={5}
+              value={diversification.targetFixedIncomePct}
+              onChange={(e) =>
+                onUpdateTargetFixedIncome(Number(e.target.value))
+              }
+              className="w-full"
+            />
+            <p className="text-xs text-zinc-400">
+              {diversification.rebalanceAction === 'equilibrado' ? (
+                <span className="text-emerald-400">
+                  Carteira equilibrada dentro da margem de ±2% da sua alocação
+                  alvo.
+                </span>
+              ) : diversification.rebalanceAction === 'aportar_rf' ? (
+                <>
+                  Rebalanceamento via novos aportes: priorize{' '}
+                  <span className="font-mono text-zinc-100 tabular-nums">
+                    {formatBRL(diversification.rebalanceGapBRL)}
+                  </span>{' '}
+                  em <span className="text-violet-300">Renda Fixa</span> (
+                  {diversification.rebalanceGapPct.toFixed(1).replace('.', ',')} p.p. abaixo do
+                  alvo).
+                </>
+              ) : (
+                <>
+                  Rebalanceamento via novos aportes: priorize{' '}
+                  <span className="font-mono text-zinc-100 tabular-nums">
+                    {formatBRL(diversification.rebalanceGapBRL)}
+                  </span>{' '}
+                  em <span className="text-emerald-400">Renda Variável</span> (
+                  {diversification.rebalanceGapPct.toFixed(1).replace('.', ',')} p.p. abaixo do
+                  alvo).
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Diversification Quick Insights */}
+        <div className="xl:col-span-5 rounded-xl bg-[#111114] border border-[#232329] p-6 flex flex-col">
+          <div className="pb-4 border-b border-[#232329]">
+            <h2 className="text-base font-semibold text-[#F4F4F5]">
+              Insights rápidos de diversificação
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Diagnóstico automático sobre risco, classes e disciplina
+            </p>
+          </div>
+
+          <div className="divide-y divide-[#232329] flex-1 flex flex-col justify-center">
+            <div className="py-4 first:pt-4">
+              <div className="flex items-start gap-2.5">
+                {diversification.hasConcentrationRisk ? (
+                  <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-zinc-100">
+                    {diversification.hasConcentrationRisk
+                      ? `Concentração elevada em ${diversification.topHoldingTicker}`
+                      : 'Risco individual sob controle'}
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                    {diversification.topHoldingTicker
+                      ? diversification.hasConcentrationRisk
+                        ? `${diversification.topHoldingTicker} representa ${diversification.topHoldingWeightPct.toFixed(1).replace('.', ',')}% da carteira (acima do teto prudencial de 25% por ativo de Renda Variável).`
+                        : `Maior posição atual: ${diversification.topHoldingTicker} com ${diversification.topHoldingWeightPct.toFixed(1).replace('.', ',')}% do patrimônio investido.`
+                      : 'Cadastre seus ativos para avaliar a concentração por emissor.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="py-4">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2
+                  className={`h-4 w-4 shrink-0 mt-0.5 ${
+                    diversification.classesCoveredCount >= 3
+                      ? 'text-emerald-400'
+                      : 'text-zinc-500'
+                  }`}
+                />
+                <div>
+                  <div className="text-xs font-medium text-zinc-100">
+                    Cobertura de classes: {diversification.classesCoveredCount}{' '}
+                    de 5
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                    {diversification.classesCoveredCount >= 4
+                      ? 'Boa descorrelação combinando liquidez, proteção contra inflação e geração de renda.'
+                      : 'Considere combinar Renda Fixa com ETFs ou FIIs para reduzir a volatilidade global.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="py-4 last:pb-0">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2
+                  className={`h-4 w-4 shrink-0 mt-0.5 ${
+                    diversification.documentedThesesCount ===
+                      metrics.enrichedAssets.length &&
+                    metrics.enrichedAssets.length > 0
+                      ? 'text-violet-400'
+                      : 'text-zinc-500'
+                  }`}
+                />
+                <div>
+                  <div className="text-xs font-medium text-zinc-100">
+                    Teses registradas: {diversification.documentedThesesCount}/
+                    {metrics.enrichedAssets.length}
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                    Registrar por que cada ativo entrou na carteira protege você
+                    de decisões impulsivas em dias de queda.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Allocation Donut + Live B3 Watchlist Radar */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
         {/* Allocation Donut */}
         <div className="xl:col-span-5 rounded-xl bg-[#111114] border border-[#232329] p-6 flex flex-col">
@@ -235,8 +498,17 @@ export function PortfolioView({
           </div>
 
           {metrics.allocationByClass.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center py-10 text-sm text-zinc-400">
-              Adicione ativos para visualizar sua alocação.
+            <div className="flex-1 flex flex-col items-center justify-center py-10 text-center">
+              <p className="text-sm text-zinc-400">
+                Adicione ativos para visualizar sua alocação.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAssetModalOpen(true)}
+                className="mt-3 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
+              >
+                Registrar primeiro ativo
+              </button>
             </div>
           ) : (
             <div className="mt-4 flex flex-col items-center gap-5 flex-1">
@@ -264,7 +536,10 @@ export function PortfolioView({
                         fontSize: '12px',
                         color: '#F4F4F5',
                       }}
-                      formatter={(val) => [formatBRL(Number(val ?? 0)), 'Alocado']}
+                      formatter={(val) => [
+                        formatBRL(Number(val ?? 0)),
+                        'Alocado',
+                      ]}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -305,19 +580,19 @@ export function PortfolioView({
           )}
         </div>
 
-        {/* Live B3 Market Feed (brapi.dev) */}
+        {/* Live B3 Radar & Interactive Watchlist */}
         <div className="xl:col-span-7 rounded-xl bg-[#111114] border border-[#232329] p-6 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#232329]">
             <div>
               <h2 className="text-base font-semibold text-[#F4F4F5]">
-                Mercado B3 ao vivo
+                Radar B3 & Watchlist ao vivo
               </h2>
               <p className="mt-0.5 text-xs text-zinc-400">
                 Dados via brapi.dev ·{' '}
                 {quotesMode === 'authenticated'
                   ? 'Token pessoal ativo'
                   : quotesMode === 'public_fallback'
-                    ? 'Tickers públicos (PETR4, VALE3, ITUB4, MGLU3)'
+                    ? 'Modo público (PETR4, VALE3, ITUB4, MGLU3)'
                     : 'Modo offline'}
               </p>
             </div>
@@ -333,6 +608,40 @@ export function PortfolioView({
               <span>{loadingQuotes ? 'Atualizando...' : 'Atualizar B3'}</span>
             </button>
           </div>
+
+          {/* Add to Watchlist Bar */}
+          <form
+            onSubmit={handleWatchlistSubmit}
+            className="mt-4 flex flex-wrap items-center gap-2"
+          >
+            <label htmlFor="watchlist-ticker-input" className="sr-only">
+              Adicionar ticker B3 à watchlist
+            </label>
+            <input
+              id="watchlist-ticker-input"
+              type="text"
+              value={watchlistInput}
+              onChange={(e) => {
+                setWatchlistInput(e.target.value.toUpperCase());
+                if (watchlistError) setWatchlistError('');
+              }}
+              placeholder="Adicionar ticker favorito (ex.: WEGE3, BOVA11, MXRF11)..."
+              maxLength={7}
+              className="flex-1 min-w-[200px] rounded-lg bg-[#09090B] border border-[#2A2A32] px-3 py-1.5 font-mono text-xs uppercase text-zinc-100 placeholder:normal-case placeholder:font-sans placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B1B22] border border-[#32323B] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#23232C] transition-colors whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Seguir ativo</span>
+            </button>
+          </form>
+          {watchlistError && (
+            <p role="alert" className="mt-1.5 text-xs text-rose-400">
+              {watchlistError}
+            </p>
+          )}
 
           {quotesWarning && (
             <div className="mt-4 flex items-start justify-between gap-3 rounded-lg bg-[#16161C] border border-[#2A2A34] px-3.5 py-2.5 text-xs text-zinc-300">
@@ -352,7 +661,7 @@ export function PortfolioView({
             </div>
           )}
 
-          {loadingQuotes && liveQuotesList.length === 0 ? (
+          {loadingQuotes && radarSymbols.length === 0 ? (
             <div className="mt-4 space-y-3">
               {[1, 2, 3, 4].map((row) => (
                 <div
@@ -361,38 +670,91 @@ export function PortfolioView({
                 />
               ))}
             </div>
-          ) : liveQuotesList.length === 0 ? (
+          ) : radarSymbols.length === 0 ? (
             <div className="flex-1 flex items-center justify-center py-10 text-xs text-zinc-400">
-              Sem cotações ao vivo disponíveis no momento. Clique em Atualizar B3.
+              Adicione tickers favoritos acima para acompanhar a B3 em tempo
+              real.
             </div>
           ) : (
             <div className="mt-4 overflow-x-auto flex-1">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#232329] text-xs text-zinc-500">
-                    <th className="py-2.5 pr-4 font-medium">Ticker</th>
+                    <th className="py-2.5 pr-3 font-medium">Ticker</th>
                     <th className="py-2.5 px-3 font-medium">Ativo</th>
-                    <th className="py-2.5 px-3 text-right font-medium">Preço</th>
+                    <th className="py-2.5 px-3 text-right font-medium">
+                      Preço
+                    </th>
                     <th className="py-2.5 px-3 text-right font-medium">
                       Variação dia
                     </th>
-                    <th className="py-2.5 pl-3 text-right font-medium hidden sm:table-cell">
-                      Mín / Máx
+                    <th className="py-2.5 pl-2 text-right font-medium">
+                      <span className="sr-only">Remover</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1D1D23] text-xs">
-                  {liveQuotesList.map((q) => {
+                  {radarSymbols.map((symbol) => {
+                    const q = quotes[symbol];
+                    const isWatchlistItem = watchlistTickers.includes(symbol);
+                    const isUnavailable = unavailableTickers.includes(symbol);
+
+                    if (!q) {
+                      return (
+                        <tr
+                          key={symbol}
+                          className="hover:bg-[#15151A] transition-colors"
+                        >
+                          <td className="py-3 pr-3 font-mono font-semibold text-zinc-200">
+                            {symbol}
+                          </td>
+                          <td
+                            colSpan={3}
+                            className="py-3 px-3 text-zinc-500"
+                          >
+                            {quotesMode !== 'authenticated' ? (
+                              <span>
+                                Cotação ao vivo requer token gratuito brapi.dev{' '}
+                                <button
+                                  type="button"
+                                  onClick={onOpenSettings}
+                                  className="text-violet-400 hover:underline ml-1"
+                                >
+                                  Configurar
+                                </button>
+                              </span>
+                            ) : isUnavailable ? (
+                              'Ticker indisponível na brapi.dev no momento'
+                            ) : (
+                              'Aguardando atualização...'
+                            )}
+                          </td>
+                          <td className="py-3 pl-2 text-right">
+                            {isWatchlistItem && (
+                              <button
+                                type="button"
+                                onClick={() => onRemoveWatchlistTicker(symbol)}
+                                aria-label={`Remover ${symbol} da watchlist`}
+                                className="rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-rose-400 transition-colors"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    }
+
                     const isUp = q.regularMarketChangePercent >= 0;
                     return (
                       <tr
                         key={q.symbol}
                         className="hover:bg-[#15151A] transition-colors"
                       >
-                        <td className="py-3 pr-4 font-mono font-semibold text-zinc-100">
+                        <td className="py-3 pr-3 font-mono font-semibold text-zinc-100">
                           {q.symbol}
                         </td>
-                        <td className="py-3 px-3 text-zinc-400 max-w-[180px] truncate">
+                        <td className="py-3 px-3 text-zinc-400 max-w-[170px] truncate">
                           {q.shortName}
                         </td>
                         <td className="py-3 px-3 text-right font-mono font-medium tabular-nums text-zinc-100 whitespace-nowrap">
@@ -412,10 +774,19 @@ export function PortfolioView({
                             {formatPercent(q.regularMarketChangePercent, true)}
                           </span>
                         </td>
-                        <td className="py-3 pl-3 text-right font-mono tabular-nums text-zinc-500 whitespace-nowrap hidden sm:table-cell">
-                          {q.regularMarketDayLow && q.regularMarketDayHigh
-                            ? `${q.regularMarketDayLow.toFixed(2)} / ${q.regularMarketDayHigh.toFixed(2)}`
-                            : '—'}
+                        <td className="py-3 pl-2 text-right">
+                          {isWatchlistItem ? (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveWatchlistTicker(q.symbol)}
+                              aria-label={`Remover ${q.symbol} da watchlist`}
+                              className="rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-rose-400 transition-colors"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <span className="text-zinc-600">—</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -475,8 +846,21 @@ export function PortfolioView({
         </div>
 
         {visibleAssets.length === 0 ? (
-          <div className="p-10 text-center text-sm text-zinc-400">
-            Nenhum ativo encontrado nesta classe.
+          <div className="p-10 text-center">
+            <p className="text-sm text-zinc-400">
+              {metrics.enrichedAssets.length === 0
+                ? 'Sua carteira ainda não possui posições registradas.'
+                : 'Nenhum ativo encontrado nesta classe.'}
+            </p>
+            {metrics.enrichedAssets.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setAssetModalOpen(true)}
+                className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
+              >
+                Registrar primeiro ativo
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-[#1F1F26]">

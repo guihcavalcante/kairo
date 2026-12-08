@@ -19,6 +19,7 @@ import {
 import { usePortalState } from './hooks/usePortalState';
 import {
   calculateCashflowSummary,
+  calculateDiversificationInsights,
   calculatePortfolioMetrics,
   formatPercent,
 } from './utils/finance';
@@ -32,7 +33,7 @@ import { SettingsView } from './components/SettingsView';
 
 const TAB_TITLES: Record<NavTab, string> = {
   dashboard: 'Dashboard & Fluxo',
-  portfolio: 'Carteira & Mercado',
+  portfolio: 'Carteira & Radar',
   projections: 'Laboratório de Projeções',
   academy: 'Academia na Prática',
   copilot: 'Copiloto IA',
@@ -51,6 +52,9 @@ export default function App() {
     updateAssetThesis,
     deleteAsset,
     toggleLessonComplete,
+    markQuizCompleted,
+    addWatchlistTicker,
+    removeWatchlistTicker,
     updateSettings,
     appendChatMessages,
     clearChatHistory,
@@ -65,6 +69,7 @@ export default function App() {
   const [loadingMacro, setLoadingMacro] = useState(false);
 
   const [quotes, setQuotes] = useState<Record<string, MarketQuote>>({});
+  const [unavailableTickers, setUnavailableTickers] = useState<string[]>([]);
   const [quotesMode, setQuotesMode] = useState<
     'authenticated' | 'public_fallback' | 'offline'
   >('public_fallback');
@@ -72,14 +77,15 @@ export default function App() {
   const [loadingQuotes, setLoadingQuotes] = useState(false);
 
   const [health, setHealth] = useState<HealthStatus>({
-    ok: true,
-    geminiConfigured: true,
+    ok: false,
+    geminiConfigured: false,
     serverBrapiConfigured: false,
   });
 
-  // Trigger counters to open modals from Top Bar primary CTA
+  // Trigger counters for Top Bar primary actions and Dashboard -> Projections handoff
   const [txModalTrigger, setTxModalTrigger] = useState(0);
   const [assetModalTrigger, setAssetModalTrigger] = useState(0);
+  const [projectionsSyncTrigger, setProjectionsSyncTrigger] = useState(0);
   const [copilotPrefill, setCopilotPrefill] = useState<string | null>(null);
 
   const b3TickersToTrack = useMemo(() => {
@@ -93,8 +99,14 @@ export default function App() {
       .map((a) => a.ticker.trim().toUpperCase())
       .filter((t) => /^[A-Z0-9]{4,7}$/.test(t));
 
-    return Array.from(new Set([...fromPortfolio, ...PUBLIC_BRAPI_TICKERS]));
-  }, [state.assets]);
+    return Array.from(
+      new Set([
+        ...state.settings.watchlistTickers,
+        ...fromPortfolio,
+        ...PUBLIC_BRAPI_TICKERS,
+      ])
+    );
+  }, [state.assets, state.settings.watchlistTickers]);
 
   const loadMacro = useCallback(async (force = false) => {
     setLoadingMacro(true);
@@ -110,6 +122,7 @@ export default function App() {
         overrideToken !== undefined ? overrideToken : state.settings.brapiToken;
       const res = await fetchMarketQuotes(b3TickersToTrack, tokenToUse);
       setQuotes(res.quotes);
+      setUnavailableTickers(res.unavailableTickers ?? []);
       setQuotesMode(res.mode);
       setQuotesWarning(res.warning);
       setLoadingQuotes(false);
@@ -136,6 +149,15 @@ export default function App() {
     [state.assets, quotes]
   );
 
+  const diversificationInsights = useMemo(
+    () =>
+      calculateDiversificationInsights(
+        portfolioMetrics,
+        state.settings.targetFixedIncomePct
+      ),
+    [portfolioMetrics, state.settings.targetFixedIncomePct]
+  );
+
   const housingExpense = useMemo(() => {
     return state.transactions
       .filter((t) => t.type === 'expense' && t.category === 'Moradia')
@@ -145,6 +167,11 @@ export default function App() {
   const handleAskCopilotFromAcademy = (prompt: string) => {
     setCopilotPrefill(prompt);
     setActiveTab('copilot');
+  };
+
+  const handleSimulateInvestablePower = () => {
+    setProjectionsSyncTrigger((n) => n + 1);
+    setActiveTab('projections');
   };
 
   return (
@@ -174,7 +201,7 @@ export default function App() {
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="hidden sm:inline text-zinc-500 whitespace-nowrap">
-                Ápice
+                Kairo
               </span>
               <span
                 aria-hidden="true"
@@ -250,6 +277,7 @@ export default function App() {
               onAddGoal={addGoal}
               onContributeGoal={contributeGoal}
               onDeleteGoal={deleteGoal}
+              onSimulateInvestablePower={handleSimulateInvestablePower}
               openTxModalTrigger={txModalTrigger}
             />
           )}
@@ -257,11 +285,19 @@ export default function App() {
           {activeTab === 'portfolio' && (
             <PortfolioView
               metrics={portfolioMetrics}
+              diversification={diversificationInsights}
               quotes={quotes}
+              unavailableTickers={unavailableTickers}
+              watchlistTickers={state.settings.watchlistTickers}
               quotesMode={quotesMode}
               quotesWarning={quotesWarning}
               loadingQuotes={loadingQuotes}
               onRefreshQuotes={() => void loadQuotes()}
+              onUpdateTargetFixedIncome={(pct) =>
+                updateSettings({ targetFixedIncomePct: pct })
+              }
+              onAddWatchlistTicker={addWatchlistTicker}
+              onRemoveWatchlistTicker={removeWatchlistTicker}
               onAddAsset={addAsset}
               onUpdateThesis={updateAssetThesis}
               onDeleteAsset={deleteAsset}
@@ -274,8 +310,9 @@ export default function App() {
             <ProjectionsView
               macro={macro}
               currentPortfolioValue={portfolioMetrics.totalMarketValue}
-              currentMonthlySurplus={cashflow.netBalance}
+              currentMonthlySurplus={cashflow.investablePower}
               currentMonthlyExpenses={cashflow.totalExpense}
+              syncFromDashboardTrigger={projectionsSyncTrigger}
             />
           )}
 
@@ -283,11 +320,13 @@ export default function App() {
             <AcademyView
               macro={macro}
               monthlyExpenses={cashflow.totalExpense}
-              monthlySurplus={cashflow.netBalance}
+              monthlySurplus={cashflow.investablePower}
               housingExpense={housingExpense}
               portfolioMetrics={portfolioMetrics}
               completedLessons={state.completedLessons}
+              completedQuizzes={state.completedQuizzes}
               onToggleComplete={toggleLessonComplete}
+              onCompleteQuiz={markQuizCompleted}
               onAskCopilot={handleAskCopilotFromAcademy}
             />
           )}
@@ -299,8 +338,12 @@ export default function App() {
               onClearHistory={clearChatHistory}
               cashflow={cashflow}
               portfolio={portfolioMetrics}
+              diversification={diversificationInsights}
               goals={state.goals}
               macro={macro}
+              geminiApiKey={state.settings.geminiApiKey}
+              serverGeminiConfigured={health.geminiConfigured}
+              onOpenSettings={() => setActiveTab('settings')}
               prefilledPrompt={copilotPrefill}
               onConsumePrefilledPrompt={() => setCopilotPrefill(null)}
             />

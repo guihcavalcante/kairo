@@ -26,7 +26,7 @@ const NAV_ITEMS: {
   icon: typeof LayoutDashboard;
 }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'portfolio', label: 'Carteira & Mercado', icon: Briefcase },
+  { id: 'portfolio', label: 'Carteira & Radar', icon: Briefcase },
   { id: 'projections', label: 'Projeções', icon: TrendingUp },
   { id: 'academy', label: 'Academia', icon: BookOpen },
   { id: 'copilot', label: 'Copiloto IA', icon: MessageSquareText },
@@ -56,10 +56,10 @@ export function Sidebar({
             aria-hidden="true"
             className="flex h-7 w-7 items-center justify-center rounded-md bg-violet-600 text-white font-display text-sm font-bold tracking-tight"
           >
-            A
+            K
           </div>
           <span className="font-display text-base font-semibold tracking-tight text-[#F4F4F5] whitespace-nowrap">
-            Ápice
+            Kairo
           </span>
         </div>
         <button

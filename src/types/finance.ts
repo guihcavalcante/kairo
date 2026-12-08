@@ -49,13 +49,13 @@ export type AssetClass =
 
 export interface PortfolioAsset {
   id: string;
-  ticker: string; // e.g., PETR4, VALE3, TESOURO-SELIC, CDB-110
+  ticker: string;
   name: string;
   assetClass: AssetClass;
   quantity: number;
   averagePrice: number;
-  manualPrice?: number; // fallback or fixed income unit value
-  thesis: string; // "Por que escolhi este ativo?"
+  manualPrice?: number;
+  thesis: string;
   targetAllocationPct?: number;
   updatedAt: string;
 }
@@ -76,10 +76,10 @@ export interface MarketQuote {
 }
 
 export interface MacroIndicators {
-  selicMeta: number; // % a.a. (Série 432)
-  selicMonthly: number; // % a.m. (Série 4390)
-  cdiAnnual: number; // % a.a. (Série 4389 or Selic - 0.10)
-  ipcaAnnualEstimate: number; // % a.a.
+  selicMeta: number;
+  selicMonthly: number;
+  cdiAnnual: number;
+  ipcaAnnualEstimate: number;
   referenceDate: string;
   source: 'bcb_live' | 'fallback';
   fetchedAt: string;
@@ -94,7 +94,9 @@ export interface ChatMessage {
 
 export interface UserSettings {
   brapiToken: string;
+  geminiApiKey: string;
   watchlistTickers: string[];
+  targetFixedIncomePct: number; // 0-100, remainder is Renda Variável
   preferredRatePreset: 'cdi_100' | 'cdi_110' | 'ipca_6' | 'custom';
 }
 
@@ -104,6 +106,7 @@ export interface AppState {
   goals: SavingsGoal[];
   assets: PortfolioAsset[];
   completedLessons: string[];
+  completedQuizzes: string[];
   settings: UserSettings;
   chatHistory: ChatMessage[];
 }
@@ -160,4 +163,21 @@ export interface PortfolioMetrics {
     percentage: number;
     color: string;
   }[];
+}
+
+export interface DiversificationInsights {
+  fixedIncomeValue: number;
+  variableIncomeValue: number;
+  fixedIncomePct: number;
+  variableIncomePct: number;
+  targetFixedIncomePct: number;
+  targetVariableIncomePct: number;
+  rebalanceAction: 'aportar_rf' | 'aportar_rv' | 'equilibrado';
+  rebalanceGapPct: number;
+  rebalanceGapBRL: number;
+  topHoldingTicker: string | null;
+  topHoldingWeightPct: number;
+  hasConcentrationRisk: boolean;
+  documentedThesesCount: number;
+  classesCoveredCount: number;
 }

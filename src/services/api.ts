@@ -7,9 +7,11 @@ import {
   DEFAULT_MACRO_INDICATORS,
   PUBLIC_BRAPI_TICKERS,
 } from '../data/seedData';
+import { buildKairoMentorSystemInstruction } from '../utils/copilotPrompt';
 
 export interface QuotesApiResponse {
   quotes: Record<string, MarketQuote>;
+  unavailableTickers: string[];
   mode: 'authenticated' | 'public_fallback' | 'offline';
   warning: string | null;
   fetchedAt: string;
@@ -22,6 +24,9 @@ export interface HealthStatus {
   staticHost?: boolean;
 }
 
+const GEMINI_DIRECT_MODEL = 'gemini-4-hydrogen';
+const GEMINI_DIRECT_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_DIRECT_MODEL}:generateContent`;
+
 const KNOWN_B3_NAMES: Record<string, string> = {
   PETR4: 'Petrobras PN',
   VALE3: 'Vale ON',
@@ -32,10 +37,18 @@ const KNOWN_B3_NAMES: Record<string, string> = {
   BOVA11: 'iShares Ibovespa ETF',
   IVVB11: 'iShares S&P 500 ETF',
   MXRF11: 'Maxi Renda FII',
+  HGLG11: 'CSHG Logística FII',
+  KNRI11: 'Kinea Renda Imobiliária FII',
+  XPML11: 'XP Malls FII',
+  TAEE11: 'Taesa Unit',
+  BBSE3: 'BB Seguridade ON',
+  SUZB3: 'Suzano ON',
 };
 
 function getApiUrl(path: string): string {
-  const base = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  const base = (import.meta.env.VITE_API_BASE_URL ?? '')
+    .trim()
+    .replace(/\/+$/, '');
   return base ? `${base}${path}` : path;
 }
 
@@ -237,12 +250,17 @@ async function fetchMarketQuotesDirect(
     }
     return {
       quotes,
+      unavailableTickers: uniqueTickers.filter((t) => !quotes[t]),
       mode: Object.keys(quotes).length > 0 ? 'public_fallback' : 'offline',
       warning:
         'Token brapi.dev recusado ou expirado. Exibindo cotações públicas (PETR4, VALE3, ITUB4, MGLU3).',
       fetchedAt: new Date().toISOString(),
     };
   }
+
+  const unavailableTickers = hasToken
+    ? failedTickers
+    : uniqueTickers.filter((t) => !PUBLIC_BRAPI_TICKERS.includes(t));
 
   let warning: string | null = null;
   if (Object.keys(quotes).length === 0) {
@@ -251,13 +269,16 @@ async function fetchMarketQuotesDirect(
       : 'API da brapi.dev indisponível no momento. Exibindo valores de referência cadastrados.';
   } else if (!hasToken) {
     warning =
-      'Modo público brapi.dev ativo (PETR4, VALE3, ITUB4, MGLU3). Adicione seu token gratuito em Configurações para buscar qualquer ativo da B3.';
+      unavailableTickers.length > 0
+        ? `Modo público ativo (PETR4, VALE3, ITUB4, MGLU3). Para cotação ao vivo de ${unavailableTickers.join(', ')}, adicione seu token gratuito da brapi.dev em Configurações.`
+        : 'Modo público brapi.dev ativo (PETR4, VALE3, ITUB4, MGLU3). Adicione seu token gratuito em Configurações para buscar qualquer ativo da B3.';
   } else if (failedTickers.length > 0) {
     warning = `Alguns ativos não retornaram cotação ao vivo: ${failedTickers.join(', ')}.`;
   }
 
   return {
     quotes,
+    unavailableTickers,
     mode:
       Object.keys(quotes).length === 0
         ? 'offline'
@@ -272,7 +293,6 @@ async function fetchMarketQuotesDirect(
 export async function fetchMacroIndicators(
   forceRefresh = false
 ): Promise<MacroIndicators> {
-  // 1. Try local/hosted Express proxy first
   try {
     const url = getApiUrl(
       forceRefresh ? '/api/macro/bcb?refresh=1' : '/api/macro/bcb'
@@ -283,10 +303,9 @@ export async function fetchMacroIndicators(
       return data;
     }
   } catch {
-    // Fall through to direct browser fetch (GitHub Pages static hosting)
+    // Static host fallback
   }
 
-  // 2. Static host fallback: fetch BCB SGS public JSON directly
   return fetchMacroIndicatorsDirect();
 }
 
@@ -302,7 +321,6 @@ export async function fetchMarketQuotes(
     )
   );
 
-  // 1. Try local/hosted Express proxy first
   try {
     const query =
       uniqueTickers.length > 0
@@ -320,21 +338,208 @@ export async function fetchMarketQuotes(
     });
     const data = await tryJsonResponse<QuotesApiResponse>(res);
     if (data && data.quotes && typeof data.quotes === 'object') {
-      return data;
+      return {
+        ...data,
+        unavailableTickers: Array.isArray(data.unavailableTickers)
+          ? data.unavailableTickers
+          : [],
+      };
     }
   } catch {
-    // Fall through to direct browser fetch (GitHub Pages static hosting)
+    // Static host fallback
   }
 
-  // 2. Static host fallback: fetch brapi.dev directly (CORS enabled)
   return fetchMarketQuotesDirect(uniqueTickers, brapiToken);
+}
+
+interface GeminiRestResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+  }>;
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+  };
+}
+
+function mapGeminiHttpError(status: number, rawMessage?: string): string {
+  const msg = rawMessage ?? '';
+  if (
+    status === 400 &&
+    (msg.includes('API_KEY_INVALID') || msg.toLowerCase().includes('api key'))
+  ) {
+    return 'Chave Gemini inválida. Verifique se copiou a chave completa no Google AI Studio e salve em Configurações.';
+  }
+  if (status === 401 || status === 403 || msg.includes('PERMISSION_DENIED')) {
+    return 'Chave Gemini sem permissão ou revogada. Gere uma nova chave gratuita no Google AI Studio e atualize em Configurações.';
+  }
+  if (status === 429 || msg.includes('RESOURCE_EXHAUSTED')) {
+    return 'Limite temporário de requisições da sua chave Gemini atingido. Aguarde alguns segundos e tente novamente.';
+  }
+  return msg
+    ? `Erro da API Gemini (${status}): ${msg.slice(0, 180)}`
+    : `Erro de comunicação com a API Gemini (HTTP ${status}).`;
+}
+
+export async function testGeminiApiKey(
+  apiKey: string
+): Promise<{ ok: boolean; message: string }> {
+  const trimmed = apiKey.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      message: 'Cole sua chave GEMINI_API_KEY antes de testar.',
+    };
+  }
+
+  try {
+    const res = await fetch(GEMINI_DIRECT_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': trimmed,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: 'Responda apenas: Kairo conectado.' }],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    const data = (await res.json().catch(() => null)) as
+      | GeminiRestResponse
+      | null;
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: mapGeminiHttpError(res.status, data?.error?.message),
+      };
+    }
+
+    const reply = data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? '')
+      .join('')
+      .trim();
+
+    if (!reply) {
+      return {
+        ok: false,
+        message: 'Conexão estabelecida, mas o modelo retornou resposta vazia.',
+      };
+    }
+
+    return {
+      ok: true,
+      message:
+        'Conexão confirmada! Seu Copiloto Kairo está pronto para rodar direto do navegador.',
+    };
+  } catch {
+    return {
+      ok: false,
+      message:
+        'Não foi possível alcançar a API do Gemini. Verifique sua conexão com a internet.',
+    };
+  }
+}
+
+async function sendCopilotMessageDirectBrowser(params: {
+  apiKey: string;
+  message: string;
+  history: ChatMessage[];
+  context: Record<string, unknown>;
+}): Promise<{ reply?: string; error?: string; provider?: 'browser_key' }> {
+  const systemInstructionText = buildKairoMentorSystemInstruction(
+    params.context
+  );
+  const safeHistory = params.history.slice(-10).map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content.slice(0, 3000) }],
+  }));
+
+  try {
+    const res = await fetch(GEMINI_DIRECT_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': params.apiKey.trim(),
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstructionText }],
+        },
+        contents: [
+          ...safeHistory,
+          {
+            role: 'user',
+            parts: [{ text: params.message.slice(0, 3000) }],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
+
+    const data = (await res.json().catch(() => null)) as
+      | GeminiRestResponse
+      | null;
+
+    if (!res.ok) {
+      return {
+        error: mapGeminiHttpError(res.status, data?.error?.message),
+      };
+    }
+
+    const reply = data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? '')
+      .join('')
+      .trim();
+
+    if (!reply) {
+      return {
+        error: 'O Copiloto Kairo retornou uma resposta vazia. Tente reformular.',
+      };
+    }
+
+    return { reply, provider: 'browser_key' };
+  } catch {
+    return {
+      error:
+        'Falha ao conectar diretamente à API do Gemini. Verifique sua internet ou sua chave em Configurações.',
+    };
+  }
 }
 
 export async function sendCopilotMessage(params: {
   message: string;
   history: ChatMessage[];
   context: Record<string, unknown>;
-}): Promise<{ reply?: string; error?: string }> {
+  geminiApiKey?: string;
+}): Promise<{
+  reply?: string;
+  error?: string;
+  provider?: 'browser_key' | 'server_env';
+}> {
+  const userKey = params.geminiApiKey?.trim() ?? '';
+
+  // Priority 1: User's personal GEMINI_API_KEY saved in browser localStorage
+  // (works 100% statically on GitHub Pages without exposing keys in source code)
+  if (userKey) {
+    return sendCopilotMessageDirectBrowser({
+      apiKey: userKey,
+      message: params.message,
+      history: params.history,
+      context: params.context,
+    });
+  }
+
+  // Priority 2: Fallback to Express server environment variable (AI Studio / local dev)
   try {
     const res = await fetch(getApiUrl('/api/copilot/chat'), {
       method: 'POST',
@@ -351,14 +556,9 @@ export async function sendCopilotMessage(params: {
 
     const data = await tryJsonResponse<{ reply?: string; error?: string }>(res);
     if (!data) {
-      if (res.status === 404 || res.status === 405) {
-        return {
-          error:
-            'O Copiloto IA requer o servidor Node.js ativo (o GitHub Pages hospeda apenas arquivos estáticos). Para usar o Copiloto IA na nuvem, publique o server.ts (ex.: Cloud Run/Render) e defina VITE_API_BASE_URL no workflow do GitHub.',
-        };
-      }
       return {
-        error: 'Não foi possível processar sua mensagem com o Copiloto IA.',
+        error:
+          'Nenhuma chave Gemini configurada neste navegador. Acesse Configurações > Chave Gemini API e cole sua chave pessoal gratuita para ativar o Copiloto Kairo no GitHub Pages.',
       };
     }
 
@@ -366,14 +566,14 @@ export async function sendCopilotMessage(params: {
       return {
         error:
           data.error ??
-          'Não foi possível processar sua mensagem com o Copiloto IA.',
+          'Não foi possível processar sua mensagem com o Copiloto Kairo.',
       };
     }
-    return { reply: data.reply };
+    return { reply: data.reply, provider: 'server_env' };
   } catch {
     return {
       error:
-        'Não foi possível conectar ao servidor do Copiloto IA. Em hospedagem estática (GitHub Pages), defina VITE_API_BASE_URL apontando para o servidor Node.js.',
+        'Nenhuma chave Gemini configurada neste navegador. Acesse Configurações > Chave Gemini API para colar sua chave pessoal e usar o Copiloto Kairo online.',
     };
   }
 }

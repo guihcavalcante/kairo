@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowDownRight,
+  ArrowRight,
   ArrowUpRight,
   Plus,
   Search,
@@ -42,6 +43,7 @@ interface DashboardViewProps {
   onAddGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
   onContributeGoal: (id: string, delta: number) => void;
   onDeleteGoal: (id: string) => void;
+  onSimulateInvestablePower: () => void;
   openTxModalTrigger: number;
 }
 
@@ -55,6 +57,7 @@ export function DashboardView({
   onAddGoal,
   onContributeGoal,
   onDeleteGoal,
+  onSimulateInvestablePower,
   openTxModalTrigger,
 }: DashboardViewProps) {
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
@@ -223,7 +226,7 @@ export function DashboardView({
 
         <div className="rounded-xl bg-[#111114] border border-[#232329] p-5">
           <div className="text-xs font-medium text-zinc-400">
-            Saldo disponível no mês
+            Poder de Aporte mensal
           </div>
           <div
             className={`mt-2 font-mono text-2xl font-semibold tracking-tight tabular-nums ${
@@ -270,6 +273,86 @@ export function DashboardView({
           <div className="mt-2 text-xs text-zinc-500 tabular-nums">
             CDI {formatPercent(macro.cdiAnnual)} · Mês{' '}
             {formatPercent(macro.selicMonthly)}
+          </div>
+        </div>
+      </section>
+
+      {/* Poder de Aporte — Visual Cashflow Strip + 1-Click Projections Handoff */}
+      <section
+        aria-label="Poder de Aporte mensal"
+        className="rounded-xl bg-[#111114] border border-[#232329] p-6"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-[#F4F4F5]">
+                  Fluxo mensal e Poder de Aporte
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {summary.investablePower > 0
+                    ? `Sobram ${formatBRL(summary.investablePower)} este mês livres para acelerar seus objetivos e juros compostos.`
+                    : summary.totalIncome === 0
+                      ? 'Registre suas receitas e despesas para descobrir quanto sobra livre para aportar.'
+                      : 'Suas saídas superaram as entradas neste período. Revise o orçamento antes de definir novos aportes.'}
+                </p>
+              </div>
+              <div className="font-mono text-sm font-semibold tabular-nums text-emerald-400 whitespace-nowrap">
+                Livre para investir: {formatBRL(summary.investablePower)}
+              </div>
+            </div>
+
+            {/* Proportional Cashflow Bar */}
+            {summary.totalIncome > 0 && (
+              <div className="space-y-1.5">
+                <div className="h-2.5 w-full rounded-full bg-[#1C1C22] overflow-hidden flex">
+                  <div
+                    className="h-full bg-zinc-500/80 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, (summary.totalExpense / summary.totalIncome) * 100)}%`,
+                    }}
+                  />
+                  {summary.investablePower > 0 && (
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, (summary.investablePower / summary.totalIncome) * 100)}%`,
+                      }}
+                    />
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono tabular-nums text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-xs bg-zinc-500/80" />
+                    Saídas: {formatBRL(summary.totalExpense)} (
+                    {Math.min(
+                      999,
+                      (summary.totalExpense / summary.totalIncome) * 100
+                    ).toFixed(0)}
+                    %)
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                    <span className="h-2 w-2 rounded-xs bg-emerald-500" />
+                    Poder de Aporte: {formatBRL(summary.investablePower)} (
+                    {Math.max(0, summary.savingsRatePct)
+                      .toFixed(1)
+                      .replace('.', ',')}
+                    %)
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={onSimulateInvestablePower}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-violet-500 transition-colors whitespace-nowrap w-full lg:w-auto focus-visible:outline-2 focus-visible:outline-violet-400"
+            >
+              <span>Simular aporte nas Projeções</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       </section>
@@ -416,8 +499,15 @@ export function DashboardView({
             <div className="flex-1 flex flex-col items-center justify-center py-10 text-center">
               <Target className="h-6 w-6 text-zinc-500" />
               <p className="mt-2 text-sm text-zinc-400">
-                Nenhuma meta cadastrada.
+                Nenhuma meta cadastrada ainda.
               </p>
+              <button
+                type="button"
+                onClick={() => setGoalModalOpen(true)}
+                className="mt-3 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
+              >
+                Criar primeira meta
+              </button>
             </div>
           ) : (
             <div className="divide-y divide-[#232329] flex-1">

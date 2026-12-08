@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RotateCcw, Sliders } from 'lucide-react';
+import { CheckCircle2, RotateCcw, Sliders } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -24,6 +24,7 @@ interface ProjectionsViewProps {
   currentPortfolioValue: number;
   currentMonthlySurplus: number;
   currentMonthlyExpenses: number;
+  syncFromDashboardTrigger: number;
 }
 
 export function ProjectionsView({
@@ -31,20 +32,56 @@ export function ProjectionsView({
   currentPortfolioValue,
   currentMonthlySurplus,
   currentMonthlyExpenses,
+  syncFromDashboardTrigger,
 }: ProjectionsViewProps) {
   const [initialAmount, setInitialAmount] = useState<number>(() =>
-    Math.round(Math.max(10000, currentPortfolioValue))
+    Math.round(Math.max(0, currentPortfolioValue))
   );
   const [monthlyContribution, setMonthlyContribution] = useState<number>(() =>
-    Math.round(Math.max(500, currentMonthlySurplus > 0 ? currentMonthlySurplus : 2000))
+    Math.round(
+      Math.max(0, currentMonthlySurplus > 0 ? currentMonthlySurplus : 1500)
+    )
   );
   const [years, setYears] = useState<number>(15);
   const [ratePreset, setRatePreset] = useState<RatePreset>('cdi_100');
   const [customRatePct, setCustomRatePct] = useState<number>(12.5);
   const [adjustForInflation, setAdjustForInflation] = useState<boolean>(false);
   const [targetPassiveIncome, setTargetPassiveIncome] = useState<number>(() =>
-    Math.round(Math.max(3000, currentMonthlyExpenses > 0 ? currentMonthlyExpenses : 6000))
+    Math.round(
+      Math.max(1500, currentMonthlyExpenses > 0 ? currentMonthlyExpenses : 5000)
+    )
   );
+  const [syncNotice, setSyncNotice] = useState<string | null>(() =>
+    syncFromDashboardTrigger > 0
+      ? `Parâmetros sincronizados com o Dashboard: carteira ${formatBRL(
+          Math.round(Math.max(0, currentPortfolioValue))
+        )} + Poder de Aporte de ${formatBRL(
+          Math.round(
+            Math.max(0, currentMonthlySurplus > 0 ? currentMonthlySurplus : 1500)
+          )
+        )}/mês.`
+      : null
+  );
+  const [lastSyncTrigger, setLastSyncTrigger] = useState<number>(
+    syncFromDashboardTrigger
+  );
+
+  if (syncFromDashboardTrigger !== lastSyncTrigger) {
+    setLastSyncTrigger(syncFromDashboardTrigger);
+    const nextInitial = Math.round(Math.max(0, currentPortfolioValue));
+    const nextMonthly = Math.round(
+      Math.max(0, currentMonthlySurplus > 0 ? currentMonthlySurplus : 1500)
+    );
+    const nextTarget = Math.round(
+      Math.max(1500, currentMonthlyExpenses > 0 ? currentMonthlyExpenses : 5000)
+    );
+    setInitialAmount(nextInitial);
+    setMonthlyContribution(nextMonthly);
+    setTargetPassiveIncome(nextTarget);
+    setSyncNotice(
+      `Parâmetros sincronizados com o Dashboard: carteira ${formatBRL(nextInitial)} + Poder de Aporte de ${formatBRL(nextMonthly)}/mês.`
+    );
+  }
 
   const annualNominalRatePct = useMemo(() => {
     switch (ratePreset) {
@@ -82,12 +119,18 @@ export function ProjectionsView({
   );
 
   const handleSyncFromUserData = () => {
-    setInitialAmount(Math.round(Math.max(0, currentPortfolioValue)));
-    setMonthlyContribution(
-      Math.round(Math.max(0, currentMonthlySurplus > 0 ? currentMonthlySurplus : 1500))
+    const nextInitial = Math.round(Math.max(0, currentPortfolioValue));
+    const nextMonthly = Math.round(
+      Math.max(0, currentMonthlySurplus > 0 ? currentMonthlySurplus : 1500)
     );
-    setTargetPassiveIncome(
-      Math.round(Math.max(1500, currentMonthlyExpenses > 0 ? currentMonthlyExpenses : 5000))
+    const nextTarget = Math.round(
+      Math.max(1500, currentMonthlyExpenses > 0 ? currentMonthlyExpenses : 5000)
+    );
+    setInitialAmount(nextInitial);
+    setMonthlyContribution(nextMonthly);
+    setTargetPassiveIncome(nextTarget);
+    setSyncNotice(
+      `Parâmetros atualizados com seu Poder de Aporte atual (${formatBRL(nextMonthly)}/mês).`
     );
   };
 
@@ -96,6 +139,22 @@ export function ProjectionsView({
 
   return (
     <div className="space-y-8">
+      {syncNotice && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-[#111114] border border-emerald-500/30 px-4 py-3 text-xs text-emerald-300">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>{syncNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncNotice(null)}
+            className="text-zinc-400 hover:text-zinc-100 whitespace-nowrap"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
       {/* Top 4 Output Metrics */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-xl bg-[#111114] border border-[#232329] p-5 min-w-0">

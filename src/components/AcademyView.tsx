@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  Award,
   Check,
   CheckCircle2,
+  Compass,
+  HelpCircle,
   MessageSquareText,
+  XCircle,
 } from 'lucide-react';
 import type {
   MacroIndicators,
@@ -16,6 +20,7 @@ import {
   calculateRealAnnualRate,
   formatBRL,
   formatPercent,
+  getAcademyRank,
 } from '../utils/finance';
 
 interface AcademyViewProps {
@@ -25,9 +30,13 @@ interface AcademyViewProps {
   housingExpense: number;
   portfolioMetrics: PortfolioMetrics;
   completedLessons: string[];
+  completedQuizzes: string[];
   onToggleComplete: (lessonId: string) => void;
+  onCompleteQuiz: (moduleId: string) => void;
   onAskCopilot: (prompt: string) => void;
 }
+
+const OPTION_LETTERS = ['A', 'B', 'C'] as const;
 
 export function AcademyView({
   macro,
@@ -36,7 +45,9 @@ export function AcademyView({
   housingExpense,
   portfolioMetrics,
   completedLessons,
+  completedQuizzes,
   onToggleComplete,
+  onCompleteQuiz,
   onAskCopilot,
 }: AcademyViewProps) {
   const [selectedId, setSelectedId] = useState<string>(ACADEMY_MODULES[0].id);
@@ -48,12 +59,32 @@ export function AcademyView({
   const [efMonths, setEfMonths] = useState(6);
   const [fiiMonthlyYieldPct, setFiiMonthlyYieldPct] = useState(0.85);
 
-  const selectedModule: AcademyModule =
-    ACADEMY_MODULES.find((m) => m.id === selectedId) ?? ACADEMY_MODULES[0];
-  const isCompleted = completedLessons.includes(selectedModule.id);
+  // Quiz answer tracking per module id
+  const [selectedAnswers, setSelectedAnswers] = useState<
+    Record<string, number>
+  >({});
 
-  const progressPct = Math.round(
-    (completedLessons.length / ACADEMY_MODULES.length) * 100
+  const selectedIndex = ACADEMY_MODULES.findIndex((m) => m.id === selectedId);
+  const selectedModule: AcademyModule =
+    ACADEMY_MODULES[selectedIndex] ?? ACADEMY_MODULES[0];
+  const nextModule: AcademyModule | null =
+    selectedIndex >= 0 && selectedIndex < ACADEMY_MODULES.length - 1
+      ? ACADEMY_MODULES[selectedIndex + 1]
+      : null;
+
+  const isCompleted = completedLessons.includes(selectedModule.id);
+  const isQuizPassedPersisted = completedQuizzes.includes(selectedModule.id);
+  const currentChoice = selectedAnswers[selectedModule.id];
+  const hasAnsweredNow = currentChoice !== undefined;
+  const isChoiceCorrect =
+    hasAnsweredNow && currentChoice === selectedModule.quiz.correctIndex;
+
+  const totalSteps = ACADEMY_MODULES.length * 2;
+  const earnedSteps = completedLessons.length + completedQuizzes.length;
+  const progressPct = Math.round((earnedSteps / totalSteps) * 100);
+  const currentRank = getAcademyRank(
+    completedLessons.length,
+    completedQuizzes.length
   );
 
   // Live calculations connected to user's actual numbers and BCB Selic
@@ -98,6 +129,33 @@ export function AcademyView({
 
   const variableIncomePct = Math.max(0, 100 - fixedIncomePct);
 
+  const handleSelectQuizOption = (optionIndex: number) => {
+    setSelectedAnswers((prev) => ({
+      ...prev,
+      [selectedModule.id]: optionIndex,
+    }));
+    if (optionIndex === selectedModule.quiz.correctIndex) {
+      onCompleteQuiz(selectedModule.id);
+    }
+  };
+
+  const handleRetryQuiz = () => {
+    setSelectedAnswers((prev) => {
+      const next = { ...prev };
+      delete next[selectedModule.id];
+      return next;
+    });
+  };
+
+  const handleCompleteAndAdvance = () => {
+    if (!isCompleted) {
+      onToggleComplete(selectedModule.id);
+    }
+    if (nextModule) {
+      setSelectedId(nextModule.id);
+    }
+  };
+
   const renderPracticalLab = (mod: AcademyModule) => {
     switch (mod.simulatorType) {
       case 'selic_impact':
@@ -135,7 +193,8 @@ export function AcademyView({
               em Renda Fixa), cada 100% da Selic gera aproximadamente{' '}
               <span className="font-mono text-emerald-400">
                 {formatBRL(
-                  (portfolioMetrics.totalMarketValue * (fixedIncomePct / 100)) *
+                  portfolioMetrics.totalMarketValue *
+                    (fixedIncomePct / 100) *
                     (macro.selicMonthly / 100)
                 )}
               </span>{' '}
@@ -352,7 +411,8 @@ export function AcademyView({
                 Referência Selic / CDI
               </div>
               <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-emerald-400">
-                {formatPercent(macro.selicMeta)} / {formatPercent(macro.cdiAnnual)}
+                {formatPercent(macro.selicMeta)} /{' '}
+                {formatPercent(macro.cdiAnnual)}
               </div>
             </div>
           </div>
@@ -362,26 +422,57 @@ export function AcademyView({
 
   return (
     <div className="space-y-6">
-      {/* Compact Learning Progress Strip */}
-      <div className="rounded-xl bg-[#111114] border border-[#232329] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-[#F4F4F5]">
-            Trilha prática de fundamentos
-          </h2>
-          <p className="mt-0.5 text-xs text-zinc-400">
-            Exemplos dinâmicos conectados à taxa Selic real ({formatPercent(macro.selicMeta)}) e aos seus próprios dados
-          </p>
-        </div>
-        <div className="flex items-center gap-4 min-w-[200px]">
-          <div className="flex-1 h-1.5 rounded-full bg-[#1E1E25] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-violet-500 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
-            />
+      {/* Gamified Progressive Learning Strip */}
+      <div className="rounded-xl bg-[#111114] border border-[#232329] p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-xs text-violet-300 font-medium">
+              <Award className="h-3.5 w-3.5" />
+              <span>Nível atual: {currentRank}</span>
+            </div>
+            <h2 className="mt-1 text-base font-semibold text-[#F4F4F5]">
+              Trilha prática de investimentos
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Conectada à Selic real ({formatPercent(macro.selicMeta)}) e CDI (
+              {formatPercent(macro.cdiAnnual)}) do Banco Central, com missões e
+              desafios práticos
+            </p>
           </div>
-          <span className="font-mono text-xs tabular-nums text-zinc-300 whitespace-nowrap">
-            {completedLessons.length}/{ACADEMY_MODULES.length} concluídos
-          </span>
+
+          <div className="flex flex-wrap items-center gap-5 font-mono text-xs tabular-nums">
+            <div>
+              <div className="text-[11px] font-sans text-zinc-500">
+                Módulos lidos
+              </div>
+              <div className="text-sm font-semibold text-zinc-100">
+                {completedLessons.length}/{ACADEMY_MODULES.length}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-zinc-500">
+                Desafios acertados
+              </div>
+              <div className="text-sm font-semibold text-emerald-400">
+                {completedQuizzes.length}/{ACADEMY_MODULES.length}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-sans text-zinc-500">
+                Progresso geral
+              </div>
+              <div className="text-sm font-semibold text-violet-300">
+                {progressPct}%
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="h-1.5 w-full rounded-full bg-[#1E1E25] overflow-hidden">
+          <div
+            className="h-full rounded-full bg-violet-500 transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
       </div>
 
@@ -394,6 +485,7 @@ export function AcademyView({
           {ACADEMY_MODULES.map((mod) => {
             const active = mod.id === selectedModule.id;
             const done = completedLessons.includes(mod.id);
+            const quizDone = completedQuizzes.includes(mod.id);
             return (
               <button
                 key={mod.id}
@@ -414,6 +506,11 @@ export function AcademyView({
                   >
                     {mod.title}
                   </div>
+                  {quizDone && (
+                    <div className="mt-1 text-[11px] text-emerald-400/90">
+                      Desafio concluído
+                    </div>
+                  )}
                 </div>
                 {done && (
                   <CheckCircle2
@@ -452,7 +549,9 @@ export function AcademyView({
               }`}
             >
               <Check className="h-3.5 w-3.5" />
-              <span>{isCompleted ? 'Concluído' : 'Marcar como concluído'}</span>
+              <span>
+                {isCompleted ? 'Módulo concluído' : 'Marcar como concluído'}
+              </span>
             </button>
           </div>
 
@@ -503,10 +602,145 @@ export function AcademyView({
             </div>
           </div>
 
+          {/* Practical Mission */}
+          <div className="pt-6 border-t border-[#232329]">
+            <div className="flex items-start gap-3">
+              <Compass className="h-4 w-4 text-violet-400 shrink-0 mt-0.5" />
+              <div>
+                <h4 className="text-sm font-semibold text-[#F4F4F5]">
+                  Missão prática no Kairo
+                </h4>
+                <p className="mt-1 text-sm leading-relaxed text-zinc-300">
+                  {selectedModule.mission}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Mini-Challenge Quiz */}
+          <div className="pt-6 border-t border-[#232329] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-violet-400" />
+                <h4 className="text-sm font-semibold text-[#F4F4F5]">
+                  Mini-Desafio de fixação
+                </h4>
+              </div>
+              {isQuizPassedPersisted && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Desafio concluído</span>
+                </span>
+              )}
+            </div>
+
+            <p className="text-sm font-medium text-zinc-200 leading-relaxed">
+              {selectedModule.quiz.question}
+            </p>
+
+            <div className="space-y-2.5">
+              {selectedModule.quiz.options.map((option, idx) => {
+                const isSelected = currentChoice === idx;
+                const isRightOption = idx === selectedModule.quiz.correctIndex;
+
+                let optionStyles =
+                  'border-[#272730] bg-[#0B0B0E] text-zinc-300 hover:border-violet-500/60 hover:bg-[#14141B]';
+                if (hasAnsweredNow) {
+                  if (isSelected && isRightOption) {
+                    optionStyles =
+                      'border-emerald-500/60 bg-emerald-500/10 text-emerald-100';
+                  } else if (isSelected && !isRightOption) {
+                    optionStyles =
+                      'border-rose-500/60 bg-rose-500/10 text-rose-200';
+                  } else if (isRightOption) {
+                    optionStyles =
+                      'border-emerald-500/30 bg-[#0D1311] text-emerald-200/90';
+                  } else {
+                    optionStyles =
+                      'border-[#1F1F26] bg-[#0B0B0E] text-zinc-500';
+                  }
+                }
+
+                return (
+                  <button
+                    key={`${selectedModule.id}-opt-${idx}`}
+                    type="button"
+                    onClick={() => handleSelectQuizOption(idx)}
+                    className={`w-full rounded-lg border px-4 py-3 text-left text-xs sm:text-sm transition-colors flex items-start gap-3 focus-visible:outline-2 focus-visible:outline-violet-500 ${optionStyles}`}
+                  >
+                    <span className="font-mono text-xs font-semibold text-zinc-400 mt-0.5 shrink-0">
+                      {OPTION_LETTERS[idx]}.
+                    </span>
+                    <span className="flex-1 leading-relaxed">{option}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {hasAnsweredNow && (
+              <div
+                role="status"
+                className={`rounded-lg border p-4 text-xs leading-relaxed space-y-3 ${
+                  isChoiceCorrect
+                    ? 'border-emerald-500/30 bg-emerald-500/5 text-zinc-200'
+                    : 'border-rose-500/30 bg-rose-500/5 text-zinc-200'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {isChoiceCorrect ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <div
+                      className={`font-semibold ${
+                        isChoiceCorrect ? 'text-emerald-300' : 'text-rose-300'
+                      }`}
+                    >
+                      {isChoiceCorrect
+                        ? 'Resposta correta!'
+                        : 'Quase lá — revise o conceito:'}
+                    </div>
+                    <p className="mt-1 text-zinc-300">
+                      {selectedModule.quiz.explanation}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {isChoiceCorrect ? (
+                    <button
+                      type="button"
+                      onClick={handleCompleteAndAdvance}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-500 transition-colors"
+                    >
+                      <span>
+                        {nextModule
+                          ? `Concluir e ir para ${nextModule.order}`
+                          : 'Concluir módulo'}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleRetryQuiz}
+                      className="rounded-lg border border-[#32323B] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#191920]"
+                    >
+                      Tentar novamente
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Direct Copilot Action */}
           <div className="pt-4 border-t border-[#232329] flex flex-wrap items-center justify-between gap-4">
             <span className="text-xs text-zinc-400">
-              Quer aprofundar este tema usando a sua carteira real como exemplo?
+              Quer aprofundar este tema com o Mentor Kairo usando sua carteira
+              real?
             </span>
             <button
               type="button"
@@ -514,7 +748,7 @@ export function AcademyView({
               className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors whitespace-nowrap"
             >
               <MessageSquareText className="h-3.5 w-3.5" />
-              <span>Aprofundar com o Copiloto IA</span>
+              <span>Aprofundar com o Copiloto Kairo</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
