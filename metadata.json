@@ -1,0 +1,6 @@
+{
+  "name": "Ápice — Portal Financeiro & Academia",
+  "description": "Portal financeiro pessoal, acompanhamento de carteira B3 ao vivo, simulador de juros compostos, academia prática de investimentos e copiloto IA contextual.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

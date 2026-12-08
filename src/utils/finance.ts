@@ -1,0 +1,483 @@
+import type {
+  AppState,
+  AssetClass,
+  EnrichedAsset,
+  ExpenseCategory,
+  MarketQuote,
+  PortfolioAsset,
+  PortfolioMetrics,
+  ProjectionInput,
+  ProjectionPoint,
+  ProjectionResult,
+  Transaction,
+} from '../types/finance';
+
+export const ASSET_CLASS_COLORS: Record<AssetClass, string> = {
+  'Tesouro Direto': '#8B5CF6',
+  'CDB / Renda Fixa': '#38BDF8',
+  'Ações': '#10B981',
+  'FIIs': '#F59E0B',
+  'ETFs': '#EC4899',
+};
+
+export function formatBRL(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(safe);
+}
+
+export function formatCompactBRL(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  if (Math.abs(safe) >= 1_000_000) {
+    return `R$ ${(safe / 1_000_000).toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}M`;
+  }
+  if (Math.abs(safe) >= 1_000) {
+    return `R$ ${(safe / 1_000).toLocaleString('pt-BR', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })}k`;
+  }
+  return formatBRL(safe);
+}
+
+export function formatPercent(value: number, showSign = false): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  const sign = showSign && safe > 0 ? '+' : '';
+  return `${sign}${safe.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}%`;
+}
+
+export interface CategoryBreakdownItem {
+  category: ExpenseCategory;
+  amount: number;
+  percentage: number;
+}
+
+export interface CashflowSummary {
+  totalIncome: number;
+  totalExpense: number;
+  netBalance: number;
+  savingsRatePct: number;
+  categoryBreakdown: CategoryBreakdownItem[];
+}
+
+export function calculateCashflowSummary(
+  transactions: Transaction[],
+  monthPrefix?: string
+): CashflowSummary {
+  const filtered = monthPrefix
+    ? transactions.filter((t) => t.date.startsWith(monthPrefix))
+    : transactions;
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  const expenseByCategory = new Map<ExpenseCategory, number>();
+
+  for (const tx of filtered) {
+    const amount = Math.max(0, Number(tx.amount) || 0);
+    if (tx.type === 'income') {
+      totalIncome += amount;
+    } else {
+      totalExpense += amount;
+      expenseByCategory.set(
+        tx.category,
+        (expenseByCategory.get(tx.category) ?? 0) + amount
+      );
+    }
+  }
+
+  const netBalance = totalIncome - totalExpense;
+  const savingsRatePct =
+    totalIncome > 0
+      ? Math.round(((totalIncome - totalExpense) / totalIncome) * 10000) / 100
+      : 0;
+
+  const categoryBreakdown: CategoryBreakdownItem[] = Array.from(
+    expenseByCategory.entries()
+  )
+    .map(([category, amount]) => ({
+      category,
+      amount,
+      percentage: totalExpense > 0 ? (amount / totalExpense) * 100 : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  return {
+    totalIncome,
+    totalExpense,
+    netBalance,
+    savingsRatePct,
+    categoryBreakdown,
+  };
+}
+
+export function calculatePortfolioMetrics(
+  assets: PortfolioAsset[],
+  quotes: Record<string, MarketQuote>
+): PortfolioMetrics {
+  const preliminary = assets.map((asset) => {
+    const normalizedTicker = asset.ticker.trim().toUpperCase();
+    const quote = quotes[normalizedTicker];
+    const isLiveQuote =
+      Boolean(quote) &&
+      Number.isFinite(quote.regularMarketPrice) &&
+      quote.regularMarketPrice > 0;
+
+    const currentPrice = isLiveQuote
+      ? quote.regularMarketPrice
+      : asset.manualPrice && asset.manualPrice > 0
+        ? asset.manualPrice
+        : asset.averagePrice;
+
+    const totalCost = asset.quantity * asset.averagePrice;
+    const marketValue = asset.quantity * currentPrice;
+    const gainValue = marketValue - totalCost;
+    const gainPercent = totalCost > 0 ? (gainValue / totalCost) * 100 : 0;
+
+    return {
+      ...asset,
+      currentPrice,
+      totalCost,
+      marketValue,
+      gainValue,
+      gainPercent,
+      dayChangePercent: isLiveQuote ? quote.regularMarketChangePercent : null,
+      weightPercent: 0,
+      isLiveQuote,
+    };
+  });
+
+  const totalCost = preliminary.reduce((acc, item) => acc + item.totalCost, 0);
+  const totalMarketValue = preliminary.reduce(
+    (acc, item) => acc + item.marketValue,
+    0
+  );
+  const totalGainValue = totalMarketValue - totalCost;
+  const totalGainPercent =
+    totalCost > 0 ? (totalGainValue / totalCost) * 100 : 0;
+
+  const enrichedAssets: EnrichedAsset[] = preliminary
+    .map((item) => ({
+      ...item,
+      weightPercent:
+        totalMarketValue > 0 ? (item.marketValue / totalMarketValue) * 100 : 0,
+    }))
+    .sort((a, b) => b.marketValue - a.marketValue);
+
+  const classTotals = new Map<AssetClass, number>();
+  for (const item of enrichedAssets) {
+    classTotals.set(
+      item.assetClass,
+      (classTotals.get(item.assetClass) ?? 0) + item.marketValue
+    );
+  }
+
+  const allocationByClass = Array.from(classTotals.entries())
+    .map(([assetClass, value]) => ({
+      assetClass,
+      value,
+      percentage: totalMarketValue > 0 ? (value / totalMarketValue) * 100 : 0,
+      color: ASSET_CLASS_COLORS[assetClass] ?? '#8B5CF6',
+    }))
+    .sort((a, b) => b.value - a.value);
+
+  return {
+    enrichedAssets,
+    totalCost,
+    totalMarketValue,
+    totalGainValue,
+    totalGainPercent,
+    allocationByClass,
+  };
+}
+
+export function annualToMonthlyRate(annualRatePct: number): number {
+  const annualDecimal = annualRatePct / 100;
+  if (annualDecimal <= -1) return 0;
+  return Math.pow(1 + annualDecimal, 1 / 12) - 1;
+}
+
+export function calculateRealAnnualRate(
+  nominalAnnualPct: number,
+  inflationAnnualPct: number
+): number {
+  const nominal = nominalAnnualPct / 100;
+  const inflation = inflationAnnualPct / 100;
+  if (1 + inflation <= 0) return nominalAnnualPct;
+  return ((1 + nominal) / (1 + inflation) - 1) * 100;
+}
+
+export function calculateCompoundProjection(
+  input: ProjectionInput
+): ProjectionResult {
+  const initialAmount = Math.max(0, Number(input.initialAmount) || 0);
+  const monthlyContribution = Math.max(
+    0,
+    Number(input.monthlyContribution) || 0
+  );
+  const years = Math.max(1, Math.min(50, Math.round(Number(input.years) || 1)));
+  const effectiveAnnualRatePct = input.adjustForInflation
+    ? calculateRealAnnualRate(
+        input.annualNominalRatePct,
+        input.annualInflationPct
+      )
+    : input.annualNominalRatePct;
+
+  const monthlyRate = annualToMonthlyRate(effectiveAnnualRatePct);
+  // Safe sustainable monthly real yield rate for passive income estimate (uses real rate when > 0, floored at 0.33% m / ~4% a.a.)
+  const passiveMonthlyRate = Math.max(
+    annualToMonthlyRate(
+      Math.max(
+        4,
+        calculateRealAnnualRate(
+          input.annualNominalRatePct,
+          input.annualInflationPct
+        )
+      )
+    ),
+    0.00327
+  );
+
+  const points: ProjectionPoint[] = [];
+  let balance = initialAmount;
+  let invested = initialAmount;
+  let fireReachedYear: number | null = null;
+
+  const initialPassive = balance * passiveMonthlyRate;
+  if (
+    input.targetMonthlyPassiveIncome > 0 &&
+    initialPassive >= input.targetMonthlyPassiveIncome
+  ) {
+    fireReachedYear = 0;
+  }
+
+  points.push({
+    year: 0,
+    label: 'Hoje',
+    invested: Math.round(invested * 100) / 100,
+    interest: 0,
+    total: Math.round(balance * 100) / 100,
+    monthlyPassiveIncome: Math.round(initialPassive * 100) / 100,
+  });
+
+  for (let year = 1; year <= years; year++) {
+    for (let month = 1; month <= 12; month++) {
+      balance = balance * (1 + monthlyRate) + monthlyContribution;
+      invested += monthlyContribution;
+    }
+
+    const interest = Math.max(0, balance - invested);
+    const monthlyPassiveIncome = balance * passiveMonthlyRate;
+
+    if (
+      fireReachedYear === null &&
+      input.targetMonthlyPassiveIncome > 0 &&
+      monthlyPassiveIncome >= input.targetMonthlyPassiveIncome
+    ) {
+      fireReachedYear = year;
+    }
+
+    points.push({
+      year,
+      label: `Ano ${year}`,
+      invested: Math.round(invested * 100) / 100,
+      interest: Math.round(interest * 100) / 100,
+      total: Math.round(balance * 100) / 100,
+      monthlyPassiveIncome: Math.round(monthlyPassiveIncome * 100) / 100,
+    });
+  }
+
+  const last = points[points.length - 1];
+
+  return {
+    points,
+    finalTotal: last.total,
+    totalInvested: last.invested,
+    totalInterest: last.interest,
+    finalMonthlyPassiveIncome: last.monthlyPassiveIncome,
+    effectiveAnnualRatePct,
+    fireReachedYear,
+  };
+}
+
+export function getBrazilianIrRate(days: number): number {
+  if (days <= 180) return 0.225;
+  if (days <= 360) return 0.2;
+  if (days <= 720) return 0.175;
+  return 0.15;
+}
+
+export interface CdbVsLciResult {
+  irRatePct: number;
+  cdbGrossReturn: number;
+  cdbNetReturn: number;
+  cdbFinalNet: number;
+  lciNetReturn: number;
+  lciFinalNet: number;
+  equivalentLciPctOfCdi: number;
+  winner: 'CDB' | 'LCI/LCA' | 'Empate';
+  differenceBRL: number;
+}
+
+export function calculateCdbVsLci(
+  principal: number,
+  annualCdiPct: number,
+  cdbPctOfCdi: number,
+  lciPctOfCdi: number,
+  days: number
+): CdbVsLciResult {
+  const safePrincipal = Math.max(0, principal);
+  const safeDays = Math.max(30, days);
+  const years = safeDays / 365;
+  const irRate = getBrazilianIrRate(safeDays);
+
+  const cdbAnnualDecimal = (annualCdiPct / 100) * (cdbPctOfCdi / 100);
+  const lciAnnualDecimal = (annualCdiPct / 100) * (lciPctOfCdi / 100);
+
+  const cdbGrossFinal = safePrincipal * Math.pow(1 + cdbAnnualDecimal, years);
+  const cdbGrossReturn = cdbGrossFinal - safePrincipal;
+  const cdbNetReturn = cdbGrossReturn * (1 - irRate);
+  const cdbFinalNet = safePrincipal + cdbNetReturn;
+
+  const lciFinalNet = safePrincipal * Math.pow(1 + lciAnnualDecimal, years);
+  const lciNetReturn = lciFinalNet - safePrincipal;
+
+  const equivalentLciPctOfCdi = cdbPctOfCdi * (1 - irRate);
+  const diff = cdbFinalNet - lciFinalNet;
+
+  let winner: 'CDB' | 'LCI/LCA' | 'Empate' = 'Empate';
+  if (Math.abs(diff) >= 0.5) {
+    winner = diff > 0 ? 'CDB' : 'LCI/LCA';
+  }
+
+  return {
+    irRatePct: irRate * 100,
+    cdbGrossReturn,
+    cdbNetReturn,
+    cdbFinalNet,
+    lciNetReturn,
+    lciFinalNet,
+    equivalentLciPctOfCdi,
+    winner,
+    differenceBRL: Math.abs(diff),
+  };
+}
+
+export interface EmergencyFundCalc {
+  targetAmount: number;
+  monthlyNetYieldAtCdi: number;
+  monthsToBuild: number | null;
+}
+
+export function calculateEmergencyFund(
+  monthlyExpenses: number,
+  monthsCoverage: number,
+  annualCdiPct: number,
+  monthlySurplus: number
+): EmergencyFundCalc {
+  const targetAmount = Math.max(0, monthlyExpenses) * Math.max(1, monthsCoverage);
+  const monthlyRate = annualToMonthlyRate(annualCdiPct);
+  // Net after 15% long-term IR estimate
+  const monthlyNetYieldAtCdi = targetAmount * monthlyRate * 0.85;
+  const monthsToBuild =
+    monthlySurplus > 0 ? Math.ceil(targetAmount / monthlySurplus) : null;
+
+  return {
+    targetAmount,
+    monthlyNetYieldAtCdi,
+    monthsToBuild,
+  };
+}
+
+export function validateBackupPayload(raw: unknown): {
+  valid: boolean;
+  data?: AppState;
+  error?: string;
+} {
+  if (!raw || typeof raw !== 'object') {
+    return { valid: false, error: 'Arquivo JSON inválido ou vazio.' };
+  }
+
+  const candidate = raw as Partial<AppState>;
+  if (!Array.isArray(candidate.transactions)) {
+    return {
+      valid: false,
+      error: 'O backup não contém uma lista válida de lançamentos.',
+    };
+  }
+  if (!Array.isArray(candidate.assets)) {
+    return {
+      valid: false,
+      error: 'O backup não contém uma lista válida de ativos.',
+    };
+  }
+  if (!Array.isArray(candidate.goals)) {
+    return {
+      valid: false,
+      error: 'O backup não contém uma lista válida de metas.',
+    };
+  }
+
+  const sanitized: AppState = {
+    version: typeof candidate.version === 'number' ? candidate.version : 1,
+    transactions: candidate.transactions.filter(
+      (t) =>
+        t &&
+        typeof t.id === 'string' &&
+        typeof t.description === 'string' &&
+        typeof t.amount === 'number' &&
+        (t.type === 'income' || t.type === 'expense')
+    ),
+    goals: candidate.goals.filter(
+      (g) =>
+        g &&
+        typeof g.id === 'string' &&
+        typeof g.name === 'string' &&
+        typeof g.targetAmount === 'number'
+    ),
+    assets: candidate.assets.filter(
+      (a) =>
+        a &&
+        typeof a.id === 'string' &&
+        typeof a.ticker === 'string' &&
+        typeof a.quantity === 'number' &&
+        typeof a.averagePrice === 'number'
+    ),
+    completedLessons: Array.isArray(candidate.completedLessons)
+      ? candidate.completedLessons.filter((l): l is string => typeof l === 'string')
+      : [],
+    settings: {
+      brapiToken:
+        typeof candidate.settings?.brapiToken === 'string'
+          ? candidate.settings.brapiToken
+          : '',
+      watchlistTickers: Array.isArray(candidate.settings?.watchlistTickers)
+        ? candidate.settings.watchlistTickers.filter(
+            (t): t is string => typeof t === 'string'
+          )
+        : ['PETR4', 'VALE3', 'ITUB4', 'MGLU3'],
+      preferredRatePreset:
+        candidate.settings?.preferredRatePreset ?? 'cdi_100',
+    },
+    chatHistory: Array.isArray(candidate.chatHistory)
+      ? candidate.chatHistory.filter(
+          (m) =>
+            m &&
+            typeof m.id === 'string' &&
+            (m.role === 'user' || m.role === 'assistant') &&
+            typeof m.content === 'string'
+        )
+      : [],
+  };
+
+  return { valid: true, data: sanitized };
+}

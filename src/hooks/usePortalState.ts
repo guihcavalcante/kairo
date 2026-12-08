@@ -1,0 +1,188 @@
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  AppState,
+  ChatMessage,
+  PortfolioAsset,
+  SavingsGoal,
+  Transaction,
+  UserSettings,
+} from '../types/finance';
+import { createInitialAppState } from '../data/seedData';
+import { validateBackupPayload } from '../utils/finance';
+
+const STORAGE_KEY = 'apice_finance_portal_v1';
+
+function loadStateFromStorage(): AppState {
+  if (typeof window === 'undefined') {
+    return createInitialAppState();
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialAppState();
+    const parsed = JSON.parse(raw);
+    const validated = validateBackupPayload(parsed);
+    if (validated.valid && validated.data) {
+      return validated.data;
+    }
+    return createInitialAppState();
+  } catch {
+    return createInitialAppState();
+  }
+}
+
+export function usePortalState() {
+  const [state, setState] = useState<AppState>(() => loadStateFromStorage());
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
+  }, [state]);
+
+  const addTransaction = useCallback(
+    (tx: Omit<Transaction, 'id'>) => {
+      const id = `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setState((prev) => ({
+        ...prev,
+        transactions: [{ ...tx, id }, ...prev.transactions],
+      }));
+    },
+    []
+  );
+
+  const deleteTransaction = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      transactions: prev.transactions.filter((t) => t.id !== id),
+    }));
+  }, []);
+
+  const addGoal = useCallback((goal: Omit<SavingsGoal, 'id'>) => {
+    const id = `goal-${Date.now()}`;
+    setState((prev) => ({
+      ...prev,
+      goals: [...prev.goals, { ...goal, id }],
+    }));
+  }, []);
+
+  const contributeGoal = useCallback((id: string, delta: number) => {
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.map((g) =>
+        g.id === id
+          ? { ...g, currentAmount: Math.max(0, g.currentAmount + delta) }
+          : g
+      ),
+    }));
+  }, []);
+
+  const deleteGoal = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.filter((g) => g.id !== id),
+    }));
+  }, []);
+
+  const addAsset = useCallback(
+    (asset: Omit<PortfolioAsset, 'id' | 'updatedAt'>) => {
+      const id = `asset-${Date.now()}`;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      setState((prev) => ({
+        ...prev,
+        assets: [
+          {
+            ...asset,
+            ticker: asset.ticker.trim().toUpperCase(),
+            id,
+            updatedAt: todayIso,
+          },
+          ...prev.assets,
+        ],
+      }));
+    },
+    []
+  );
+
+  const updateAssetThesis = useCallback((id: string, thesis: string) => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    setState((prev) => ({
+      ...prev,
+      assets: prev.assets.map((a) =>
+        a.id === id ? { ...a, thesis, updatedAt: todayIso } : a
+      ),
+    }));
+  }, []);
+
+  const deleteAsset = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      assets: prev.assets.filter((a) => a.id !== id),
+    }));
+  }, []);
+
+  const toggleLessonComplete = useCallback((lessonId: string) => {
+    setState((prev) => {
+      const exists = prev.completedLessons.includes(lessonId);
+      return {
+        ...prev,
+        completedLessons: exists
+          ? prev.completedLessons.filter((l) => l !== lessonId)
+          : [...prev.completedLessons, lessonId],
+      };
+    });
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<UserSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  }, []);
+
+  const appendChatMessages = useCallback((messages: ChatMessage[]) => {
+    setState((prev) => ({
+      ...prev,
+      chatHistory: [...prev.chatHistory, ...messages].slice(-40),
+    }));
+  }, []);
+
+  const clearChatHistory = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      chatHistory: [],
+    }));
+  }, []);
+
+  const importState = useCallback((raw: unknown) => {
+    const validated = validateBackupPayload(raw);
+    if (!validated.valid || !validated.data) {
+      return { ok: false, error: validated.error ?? 'Backup inválido.' };
+    }
+    setState(validated.data);
+    return { ok: true };
+  }, []);
+
+  const resetDemoData = useCallback(() => {
+    setState(createInitialAppState());
+  }, []);
+
+  return {
+    state,
+    addTransaction,
+    deleteTransaction,
+    addGoal,
+    contributeGoal,
+    deleteGoal,
+    addAsset,
+    updateAssetThesis,
+    deleteAsset,
+    toggleLessonComplete,
+    updateSettings,
+    appendChatMessages,
+    clearChatHistory,
+    importState,
+    resetDemoData,
+  };
+}

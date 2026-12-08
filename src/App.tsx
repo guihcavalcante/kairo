@@ -1,0 +1,326 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Menu, Plus, RefreshCw } from 'lucide-react';
+import type {
+  MacroIndicators,
+  MarketQuote,
+  NavTab,
+} from './types/finance';
+import {
+  ACADEMY_MODULES,
+  DEFAULT_MACRO_INDICATORS,
+  PUBLIC_BRAPI_TICKERS,
+} from './data/seedData';
+import {
+  fetchMacroIndicators,
+  fetchMarketQuotes,
+  fetchServerHealth,
+  type HealthStatus,
+} from './services/api';
+import { usePortalState } from './hooks/usePortalState';
+import {
+  calculateCashflowSummary,
+  calculatePortfolioMetrics,
+  formatPercent,
+} from './utils/finance';
+import { Sidebar } from './components/Sidebar';
+import { DashboardView } from './components/DashboardView';
+import { PortfolioView } from './components/PortfolioView';
+import { ProjectionsView } from './components/ProjectionsView';
+import { AcademyView } from './components/AcademyView';
+import { CopilotView } from './components/CopilotView';
+import { SettingsView } from './components/SettingsView';
+
+const TAB_TITLES: Record<NavTab, string> = {
+  dashboard: 'Dashboard & Fluxo',
+  portfolio: 'Carteira & Mercado',
+  projections: 'Laboratório de Projeções',
+  academy: 'Academia na Prática',
+  copilot: 'Copiloto IA',
+  settings: 'Configurações & Backup',
+};
+
+export default function App() {
+  const {
+    state,
+    addTransaction,
+    deleteTransaction,
+    addGoal,
+    contributeGoal,
+    deleteGoal,
+    addAsset,
+    updateAssetThesis,
+    deleteAsset,
+    toggleLessonComplete,
+    updateSettings,
+    appendChatMessages,
+    clearChatHistory,
+    importState,
+    resetDemoData,
+  } = usePortalState();
+
+  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [macro, setMacro] = useState<MacroIndicators>(DEFAULT_MACRO_INDICATORS);
+  const [loadingMacro, setLoadingMacro] = useState(false);
+
+  const [quotes, setQuotes] = useState<Record<string, MarketQuote>>({});
+  const [quotesMode, setQuotesMode] = useState<
+    'authenticated' | 'public_fallback' | 'offline'
+  >('public_fallback');
+  const [quotesWarning, setQuotesWarning] = useState<string | null>(null);
+  const [loadingQuotes, setLoadingQuotes] = useState(false);
+
+  const [health, setHealth] = useState<HealthStatus>({
+    ok: true,
+    geminiConfigured: true,
+    serverBrapiConfigured: false,
+  });
+
+  // Trigger counters to open modals from Top Bar primary CTA
+  const [txModalTrigger, setTxModalTrigger] = useState(0);
+  const [assetModalTrigger, setAssetModalTrigger] = useState(0);
+  const [copilotPrefill, setCopilotPrefill] = useState<string | null>(null);
+
+  const b3TickersToTrack = useMemo(() => {
+    const fromPortfolio = state.assets
+      .filter(
+        (a) =>
+          a.assetClass === 'Ações' ||
+          a.assetClass === 'FIIs' ||
+          a.assetClass === 'ETFs'
+      )
+      .map((a) => a.ticker.trim().toUpperCase())
+      .filter((t) => /^[A-Z0-9]{4,7}$/.test(t));
+
+    return Array.from(new Set([...fromPortfolio, ...PUBLIC_BRAPI_TICKERS]));
+  }, [state.assets]);
+
+  const loadMacro = useCallback(async (force = false) => {
+    setLoadingMacro(true);
+    const data = await fetchMacroIndicators(force);
+    setMacro(data);
+    setLoadingMacro(false);
+  }, []);
+
+  const loadQuotes = useCallback(
+    async (overrideToken?: string) => {
+      setLoadingQuotes(true);
+      const tokenToUse =
+        overrideToken !== undefined ? overrideToken : state.settings.brapiToken;
+      const res = await fetchMarketQuotes(b3TickersToTrack, tokenToUse);
+      setQuotes(res.quotes);
+      setQuotesMode(res.mode);
+      setQuotesWarning(res.warning);
+      setLoadingQuotes(false);
+    },
+    [b3TickersToTrack, state.settings.brapiToken]
+  );
+
+  useEffect(() => {
+    void loadMacro(false);
+    void fetchServerHealth().then(setHealth);
+  }, [loadMacro]);
+
+  useEffect(() => {
+    void loadQuotes();
+  }, [loadQuotes]);
+
+  const cashflow = useMemo(
+    () => calculateCashflowSummary(state.transactions),
+    [state.transactions]
+  );
+
+  const portfolioMetrics = useMemo(
+    () => calculatePortfolioMetrics(state.assets, quotes),
+    [state.assets, quotes]
+  );
+
+  const housingExpense = useMemo(() => {
+    return state.transactions
+      .filter((t) => t.type === 'expense' && t.category === 'Moradia')
+      .reduce((acc, t) => acc + t.amount, 0);
+  }, [state.transactions]);
+
+  const handleAskCopilotFromAcademy = (prompt: string) => {
+    setCopilotPrefill(prompt);
+    setActiveTab('copilot');
+  };
+
+  return (
+    <div className="min-h-screen bg-[#09090B] text-[#F4F4F5] overflow-x-clip">
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        macro={macro}
+        completedLessonsCount={state.completedLessons.length}
+        totalLessonsCount={ACADEMY_MODULES.length}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      {/* Main Content Wrapper */}
+      <div className="lg:pl-[248px] flex min-h-screen flex-col min-w-0">
+        {/* Clean Top Bar Contract */}
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-[#232329] bg-[#09090B]/95 backdrop-blur-sm px-4 sm:px-8">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu de navegação"
+              className="lg:hidden rounded-lg p-2 text-zinc-400 hover:bg-[#16161C] hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-violet-500"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="hidden sm:inline text-zinc-500 whitespace-nowrap">
+                Ápice
+              </span>
+              <span
+                aria-hidden="true"
+                className="hidden sm:inline text-zinc-700"
+              >
+                /
+              </span>
+              <h1 className="font-display text-base font-semibold tracking-tight text-[#F4F4F5] truncate">
+                {TAB_TITLES[activeTab]}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4 shrink-0">
+            {/* Live Macro compact readout (unboxed tabular metadata) */}
+            <div className="hidden md:flex items-center gap-2 text-xs text-zinc-400 font-mono tabular-nums whitespace-nowrap">
+              <span>Selic {formatPercent(macro.selicMeta)}</span>
+              <span aria-hidden="true" className="text-zinc-700">
+                ·
+              </span>
+              <span>CDI {formatPercent(macro.cdiAnnual)}</span>
+            </div>
+
+            {/* Single Contextual Primary Action */}
+            {activeTab === 'dashboard' && (
+              <button
+                type="button"
+                onClick={() => setTxModalTrigger((n) => n + 1)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Novo lançamento</span>
+              </button>
+            )}
+
+            {activeTab === 'portfolio' && (
+              <button
+                type="button"
+                onClick={() => setAssetModalTrigger((n) => n + 1)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Novo ativo</span>
+              </button>
+            )}
+
+            {(activeTab === 'projections' || activeTab === 'academy') && (
+              <button
+                type="button"
+                onClick={() => void loadMacro(true)}
+                disabled={loadingMacro}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#32323B] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-[#191920] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingMacro ? 'animate-spin' : ''}`}
+                />
+                <span>Atualizar Selic</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Main Active Viewport */}
+        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 py-7">
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              transactions={state.transactions}
+              goals={state.goals}
+              portfolioTotalValue={portfolioMetrics.totalMarketValue}
+              macro={macro}
+              onAddTransaction={addTransaction}
+              onDeleteTransaction={deleteTransaction}
+              onAddGoal={addGoal}
+              onContributeGoal={contributeGoal}
+              onDeleteGoal={deleteGoal}
+              openTxModalTrigger={txModalTrigger}
+            />
+          )}
+
+          {activeTab === 'portfolio' && (
+            <PortfolioView
+              metrics={portfolioMetrics}
+              quotes={quotes}
+              quotesMode={quotesMode}
+              quotesWarning={quotesWarning}
+              loadingQuotes={loadingQuotes}
+              onRefreshQuotes={() => void loadQuotes()}
+              onAddAsset={addAsset}
+              onUpdateThesis={updateAssetThesis}
+              onDeleteAsset={deleteAsset}
+              onOpenSettings={() => setActiveTab('settings')}
+              openAssetModalTrigger={assetModalTrigger}
+            />
+          )}
+
+          {activeTab === 'projections' && (
+            <ProjectionsView
+              macro={macro}
+              currentPortfolioValue={portfolioMetrics.totalMarketValue}
+              currentMonthlySurplus={cashflow.netBalance}
+              currentMonthlyExpenses={cashflow.totalExpense}
+            />
+          )}
+
+          {activeTab === 'academy' && (
+            <AcademyView
+              macro={macro}
+              monthlyExpenses={cashflow.totalExpense}
+              monthlySurplus={cashflow.netBalance}
+              housingExpense={housingExpense}
+              portfolioMetrics={portfolioMetrics}
+              completedLessons={state.completedLessons}
+              onToggleComplete={toggleLessonComplete}
+              onAskCopilot={handleAskCopilotFromAcademy}
+            />
+          )}
+
+          {activeTab === 'copilot' && (
+            <CopilotView
+              history={state.chatHistory}
+              onAppendMessages={appendChatMessages}
+              onClearHistory={clearChatHistory}
+              cashflow={cashflow}
+              portfolio={portfolioMetrics}
+              goals={state.goals}
+              macro={macro}
+              prefilledPrompt={copilotPrefill}
+              onConsumePrefilledPrompt={() => setCopilotPrefill(null)}
+            />
+          )}
+
+          {activeTab === 'settings' && (
+            <SettingsView
+              state={state}
+              macro={macro}
+              health={health}
+              quotesMode={quotesMode}
+              onUpdateSettings={updateSettings}
+              onRefreshMacro={() => void loadMacro(true)}
+              onRefreshQuotes={(tok) => void loadQuotes(tok)}
+              onImportState={importState}
+              onResetDemoData={resetDemoData}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
