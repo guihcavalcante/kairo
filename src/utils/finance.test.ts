@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ASSET_CLASS_COLORS,
   annualToMonthlyRate,
   calculateCashflowSummary,
   calculateCdbVsLci,
@@ -11,12 +12,15 @@ import {
   calculateRealAnnualRate,
   calculateTesouroMarkToMarket,
   calculateWeightedAveragePurchase,
+  clearPersonalDataState,
   formatMonthLabel,
   getAcademyRank,
   getAvailableTransactionMonths,
   getBrazilianIrRate,
+  isFixedIncomeClass,
   validateBackupPayload,
 } from './finance';
+import { createDemoAppState, createInitialAppState } from '../data/seedData';
 import type { MarketQuote, PortfolioAsset, Transaction } from '../types/finance';
 
 test('annualToMonthlyRate converts 12% annual compounded accurately', () => {
@@ -232,4 +236,108 @@ test('calculateTesouroMarkToMarket models rate shock gains and losses accurately
   // Maturity value stays locked in regardless of interim rate shocks
   assert.equal(falling.ipcaMaturityValue, rising.ipcaMaturityValue);
 });
+
+test('Caixa / Poupança is treated as Fixed Income / Liquidity in allocation and diversification', () => {
+  assert.equal(isFixedIncomeClass('Caixa / Poupança'), true);
+  assert.ok(ASSET_CLASS_COLORS['Caixa / Poupança']);
+
+  const assets: PortfolioAsset[] = [
+    {
+      id: 'c1',
+      ticker: 'POUPANCA-BB',
+      name: 'Poupança Banco do Brasil',
+      assetClass: 'Caixa / Poupança',
+      quantity: 1,
+      averagePrice: 3000,
+      manualPrice: 3000,
+      thesis: 'Reserva imediata em conta bancária',
+      updatedAt: '2026-12-07',
+    },
+    {
+      id: 'c2',
+      ticker: 'COFRINHO-MP',
+      name: 'Cofrinho Mercado Pago',
+      assetClass: 'Caixa / Poupança',
+      quantity: 1,
+      averagePrice: 2000,
+      manualPrice: 2000,
+      thesis: 'Liquidez diária de curto prazo',
+      updatedAt: '2026-12-07',
+    },
+    {
+      id: 'a1',
+      ticker: 'ITUB4',
+      name: 'Itaú Unibanco PN',
+      assetClass: 'Ações',
+      quantity: 100,
+      averagePrice: 50,
+      manualPrice: 50,
+      thesis: 'Banco líder em rentabilidade e dividendos',
+      updatedAt: '2026-12-07',
+    },
+  ];
+
+  const metrics = calculatePortfolioMetrics(assets, {});
+  assert.equal(metrics.totalMarketValue, 10000);
+  const caixaSlice = metrics.allocationByClass.find(
+    (c) => c.assetClass === 'Caixa / Poupança'
+  );
+  assert.ok(caixaSlice);
+  assert.equal(caixaSlice.value, 5000);
+  assert.equal(caixaSlice.percentage, 50);
+
+  const insights = calculateDiversificationInsights(metrics, 50);
+  assert.equal(insights.fixedIncomeValue, 5000);
+  assert.equal(insights.fixedIncomePct, 50);
+  assert.equal(insights.variableIncomePct, 50);
+  assert.equal(insights.rebalanceAction, 'equilibrado');
+});
+
+test('createInitialAppState starts clean and clearPersonalDataState preserves keys, watchlist and Academy progress', () => {
+  const initial = createInitialAppState();
+  assert.equal(initial.transactions.length, 0);
+  assert.equal(initial.goals.length, 0);
+  assert.equal(initial.assets.length, 0);
+  assert.equal(initial.chatHistory.length, 0);
+  assert.ok(initial.settings.watchlistTickers.length > 0);
+
+  const demo = createDemoAppState();
+  assert.ok(demo.transactions.length > 0);
+  assert.ok(demo.goals.length > 0);
+  assert.ok(demo.assets.length > 0);
+
+  const populated = {
+    ...demo,
+    completedLessons: ['selic-macro', 'cdi-reserva'],
+    completedQuizzes: ['selic-macro'],
+    chatHistory: [
+      {
+        id: 'm1',
+        role: 'user' as const,
+        content: 'Analise minha carteira',
+        timestamp: '2026-12-07T18:00:00Z',
+      },
+    ],
+    settings: {
+      ...demo.settings,
+      geminiApiKey: 'AIzaUserPersonalKey',
+      brapiToken: 'brapiUserToken',
+      watchlistTickers: ['PETR4', 'WEGE3', 'BOVA11'],
+    },
+  };
+
+  const cleared = clearPersonalDataState(populated);
+  assert.deepEqual(cleared.transactions, []);
+  assert.deepEqual(cleared.goals, []);
+  assert.deepEqual(cleared.assets, []);
+  assert.deepEqual(cleared.chatHistory, []);
+
+  // Preserved user configuration & Academy progress
+  assert.equal(cleared.settings.geminiApiKey, 'AIzaUserPersonalKey');
+  assert.equal(cleared.settings.brapiToken, 'brapiUserToken');
+  assert.deepEqual(cleared.settings.watchlistTickers, ['PETR4', 'WEGE3', 'BOVA11']);
+  assert.deepEqual(cleared.completedLessons, ['selic-macro', 'cdi-reserva']);
+  assert.deepEqual(cleared.completedQuizzes, ['selic-macro']);
+});
+
 

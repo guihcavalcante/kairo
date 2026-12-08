@@ -34,6 +34,7 @@ import {
 } from '../utils/finance';
 
 const ASSET_CLASSES: AssetClass[] = [
+  'Caixa / Poupança',
   'Tesouro Direto',
   'CDB / Renda Fixa',
   'Ações',
@@ -348,7 +349,7 @@ export function PortfolioView({
               <div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-zinc-200">
-                    Renda Fixa (Tesouro Direto + CDB)
+                    Renda Fixa &amp; Liquidez (Caixa + Tesouro + CDB)
                   </span>
                   <span className="font-mono tabular-nums text-zinc-300">
                     Atual {diversification.fixedIncomePct.toFixed(1).replace('.', ',')}% · Alvo{' '}
@@ -513,7 +514,7 @@ export function PortfolioView({
                 <div>
                   <div className="text-xs font-medium text-zinc-100">
                     Cobertura de classes: {diversification.classesCoveredCount}{' '}
-                    de 5
+                    de {ASSET_CLASSES.length}
                   </div>
                   <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
                     {diversification.classesCoveredCount >= 4
@@ -1129,7 +1130,11 @@ export function PortfolioView({
                     type="text"
                     value={ticker}
                     onChange={(e) => setTicker(e.target.value)}
-                    placeholder="Ex.: WEGE3, BOVA11, HGLG11"
+                    placeholder={
+                      assetClass === 'Caixa / Poupança'
+                        ? 'Ex.: POUPANCA-BB, COFRINHO-MP, DINHEIRO'
+                        : 'Ex.: WEGE3, BOVA11, HGLG11'
+                    }
                     className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm uppercase text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
                   />
                 </div>
@@ -1167,7 +1172,11 @@ export function PortfolioView({
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex.: WEG ON, Tesouro IPCA+ 2035"
+                  placeholder={
+                    assetClass === 'Caixa / Poupança'
+                      ? 'Ex.: Poupança Banco do Brasil, Cofrinho Mercado Pago'
+                      : 'Ex.: WEG ON, Tesouro IPCA+ 2035'
+                  }
                   className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
                 />
               </div>
@@ -1187,7 +1196,7 @@ export function PortfolioView({
                     min="0.0001"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    placeholder="100"
+                    placeholder={assetClass === 'Caixa / Poupança' ? '1' : '100'}
                     className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
                   />
                 </div>
@@ -1196,7 +1205,9 @@ export function PortfolioView({
                     htmlFor="asset-avg-input"
                     className="block text-xs font-medium text-zinc-300"
                   >
-                    Preço médio (R$)
+                    {assetClass === 'Caixa / Poupança'
+                      ? 'Saldo / Valor (R$)'
+                      : 'Preço médio (R$)'}
                   </label>
                   <input
                     id="asset-avg-input"
@@ -1205,7 +1216,9 @@ export function PortfolioView({
                     min="0.01"
                     value={averagePrice}
                     onChange={(e) => setAveragePrice(e.target.value)}
-                    placeholder="35,00"
+                    placeholder={
+                      assetClass === 'Caixa / Poupança' ? '2500,00' : '35,00'
+                    }
                     className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
                   />
                 </div>
@@ -1223,7 +1236,9 @@ export function PortfolioView({
                     min="0"
                     value={manualPrice}
                     onChange={(e) => setManualPrice(e.target.value)}
-                    placeholder="Auto B3"
+                    placeholder={
+                      assetClass === 'Caixa / Poupança' ? 'Igual ao saldo' : 'Auto B3'
+                    }
                     className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
                   />
                 </div>

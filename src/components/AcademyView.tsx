@@ -22,6 +22,7 @@ import {
   formatBRL,
   formatPercent,
   getAcademyRank,
+  isFixedIncomeClass,
 } from '../utils/finance';
 
 interface AcademyViewProps {
@@ -139,14 +140,13 @@ export function AcademyView({
     fiiMonthlyYieldPct > 0 ? targetHousing / (fiiMonthlyYieldPct / 100) : 0;
 
   const fixedIncomePct = portfolioMetrics.allocationByClass
-    .filter(
-      (c) =>
-        c.assetClass === 'Tesouro Direto' ||
-        c.assetClass === 'CDB / Renda Fixa'
-    )
+    .filter((c) => isFixedIncomeClass(c.assetClass))
     .reduce((acc, item) => acc + item.percentage, 0);
 
-  const variableIncomePct = Math.max(0, 100 - fixedIncomePct);
+  const variableIncomePct =
+    portfolioMetrics.totalMarketValue > 0
+      ? Math.max(0, 100 - fixedIncomePct)
+      : 0;
 
   const handleSelectQuizOption = (optionIndex: number) => {
     setSelectedAnswers((prev) => ({

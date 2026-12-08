@@ -61,7 +61,8 @@ export default function App() {
     appendChatMessages,
     clearChatHistory,
     importState,
-    resetDemoData,
+    clearPersonalData,
+    loadDemoData,
   } = usePortalState();
 
   const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
@@ -380,7 +381,8 @@ export default function App() {
               onRefreshMacro={() => void loadMacro(true)}
               onRefreshQuotes={(tok) => void loadQuotes(tok)}
               onImportState={importState}
-              onResetDemoData={resetDemoData}
+              onClearPersonalData={clearPersonalData}
+              onLoadDemoData={loadDemoData}
             />
           )}
         </main>

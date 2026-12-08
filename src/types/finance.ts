@@ -41,6 +41,7 @@ export interface SavingsGoal {
 }
 
 export type AssetClass =
+  | 'Caixa / Poupança'
   | 'Tesouro Direto'
   | 'CDB / Renda Fixa'
   | 'Ações'

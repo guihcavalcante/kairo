@@ -14,6 +14,7 @@ import type {
 } from '../types/finance';
 
 export const ASSET_CLASS_COLORS: Record<AssetClass, string> = {
+  'Caixa / Poupança': '#14B8A6',
   'Tesouro Direto': '#8B5CF6',
   'CDB / Renda Fixa': '#38BDF8',
   'Ações': '#10B981',
@@ -23,7 +24,9 @@ export const ASSET_CLASS_COLORS: Record<AssetClass, string> = {
 
 export function isFixedIncomeClass(assetClass: AssetClass): boolean {
   return (
-    assetClass === 'Tesouro Direto' || assetClass === 'CDB / Renda Fixa'
+    assetClass === 'Caixa / Poupança' ||
+    assetClass === 'Tesouro Direto' ||
+    assetClass === 'CDB / Renda Fixa'
   );
 }
 
@@ -612,6 +615,16 @@ export function calculateTesouroMarkToMarket(
     selicMaturityValue,
     ipcaMaturityValue,
     remainingYears,
+  };
+}
+
+export function clearPersonalDataState(state: AppState): AppState {
+  return {
+    ...state,
+    transactions: [],
+    goals: [],
+    assets: [],
+    chatHistory: [],
   };
 }
 

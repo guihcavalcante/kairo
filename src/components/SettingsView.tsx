@@ -9,6 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type {
@@ -28,7 +29,8 @@ interface SettingsViewProps {
   onRefreshMacro: () => void;
   onRefreshQuotes: (overrideToken?: string) => void;
   onImportState: (raw: unknown) => { ok: boolean; error?: string };
-  onResetDemoData: () => void;
+  onClearPersonalData: () => void;
+  onLoadDemoData: () => void;
 }
 
 export function SettingsView({
@@ -40,7 +42,8 @@ export function SettingsView({
   onRefreshMacro,
   onRefreshQuotes,
   onImportState,
-  onResetDemoData,
+  onClearPersonalData,
+  onLoadDemoData,
 }: SettingsViewProps) {
   // Gemini personal API key (localStorage only — works 100% statically on GitHub Pages)
   const [geminiInput, setGeminiInput] = useState(state.settings.geminiApiKey);
@@ -60,7 +63,9 @@ export function SettingsView({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'clear' | 'demo' | null>(
+    null
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -455,40 +460,101 @@ export function SettingsView({
             <Upload className="h-3.5 w-3.5" />
             <span>Importar backup (.json)</span>
           </button>
+        </div>
 
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-zinc-400 hover:text-rose-400 transition-colors whitespace-nowrap"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Restaurar dados iniciais</span>
-            </button>
+        <div className="pt-4 border-t border-[#232329] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-zinc-200">
+                Ambiente de uso real ou demonstração
+              </div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                &ldquo;Começar do zero&rdquo; limpa lançamentos, metas, ativos e
+                histórico do Copiloto, preservando suas chaves de API, watchlist
+                e progresso na Academia.
+              </p>
+            </div>
+          </div>
+
+          {confirmAction === null ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmAction('clear')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition-colors whitespace-nowrap"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Começar do zero (limpar exemplos)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConfirmAction('demo')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#32323B] px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-[#191920] hover:text-zinc-100 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Carregar dados de exemplo</span>
+              </button>
+            </div>
+          ) : confirmAction === 'clear' ? (
+            <div className="flex flex-wrap items-center gap-2.5 rounded-lg bg-[#0B0B0E] border border-rose-500/35 px-3.5 py-2.5">
+              <span className="text-xs text-rose-300">
+                Zerar lançamentos, metas, ativos e chat? (Chaves, watchlist e
+                Academia serão mantidos.)
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearPersonalData();
+                    setConfirmAction(null);
+                    setBackupMessage({
+                      type: 'success',
+                      text: 'Dados zerados com sucesso. Suas chaves de API, watchlist e progresso na Academia foram preservados.',
+                    });
+                  }}
+                  className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500 whitespace-nowrap"
+                >
+                  Sim, começar do zero
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction(null)}
+                  className="rounded-md px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-200"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
           ) : (
-            <div className="ml-auto flex items-center gap-2">
-              <span className="text-xs text-rose-300">Confirmar reset?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  onResetDemoData();
-                  setConfirmReset(false);
-                  setBackupMessage({
-                    type: 'success',
-                    text: 'Dados iniciais restaurados.',
-                  });
-                }}
-                className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
-              >
-                Sim, restaurar
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="rounded-md px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-200"
-              >
-                Cancelar
-              </button>
+            <div className="flex flex-wrap items-center gap-2.5 rounded-lg bg-[#0B0B0E] border border-[#32323B] px-3.5 py-2.5">
+              <span className="text-xs text-zinc-300">
+                Carregar lançamentos, metas e carteira fictícios para teste?
+                (Suas chaves de API serão mantidas.)
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLoadDemoData();
+                    setConfirmAction(null);
+                    setBackupMessage({
+                      type: 'success',
+                      text: 'Dados de exemplo carregados. Quando quiser usar seus dados reais, clique em "Começar do zero (limpar exemplos)".',
+                    });
+                  }}
+                  className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500 whitespace-nowrap"
+                >
+                  Sim, carregar exemplos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction(null)}
+                  className="rounded-md px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-200"
+                >
+                  Cancelar
+                </button>
+              </div>
             </div>
           )}
         </div>

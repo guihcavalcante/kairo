@@ -7,9 +7,10 @@ import type {
   Transaction,
   UserSettings,
 } from '../types/finance';
-import { createInitialAppState } from '../data/seedData';
+import { createDemoAppState, createInitialAppState } from '../data/seedData';
 import {
   calculateWeightedAveragePurchase,
+  clearPersonalDataState,
   validateBackupPayload,
 } from '../utils/finance';
 
@@ -247,8 +248,32 @@ export function usePortalState() {
     return { ok: true };
   }, []);
 
-  const resetDemoData = useCallback(() => {
-    setState(createInitialAppState());
+  const clearPersonalData = useCallback(() => {
+    setState((prev) => clearPersonalDataState(prev));
+  }, []);
+
+  const loadDemoData = useCallback(() => {
+    const demo = createDemoAppState();
+    setState((prev) => ({
+      ...demo,
+      completedLessons:
+        prev.completedLessons.length > 0
+          ? prev.completedLessons
+          : demo.completedLessons,
+      completedQuizzes:
+        prev.completedQuizzes.length > 0
+          ? prev.completedQuizzes
+          : demo.completedQuizzes,
+      settings: {
+        ...demo.settings,
+        brapiToken: prev.settings.brapiToken,
+        geminiApiKey: prev.settings.geminiApiKey,
+        watchlistTickers:
+          prev.settings.watchlistTickers.length > 0
+            ? prev.settings.watchlistTickers
+            : demo.settings.watchlistTickers,
+      },
+    }));
   }, []);
 
   return {
@@ -270,6 +295,7 @@ export function usePortalState() {
     appendChatMessages,
     clearChatHistory,
     importState,
-    resetDemoData,
+    clearPersonalData,
+    loadDemoData,
   };
 }

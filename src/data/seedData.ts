@@ -39,6 +39,25 @@ function currentMonthStr(): string {
 }
 
 export function createInitialAppState(): AppState {
+  return {
+    version: 2,
+    transactions: [],
+    goals: [],
+    assets: [],
+    completedLessons: [],
+    completedQuizzes: [],
+    settings: {
+      brapiToken: '',
+      geminiApiKey: '',
+      watchlistTickers: [...PUBLIC_BRAPI_TICKERS],
+      targetFixedIncomePct: 55,
+      preferredRatePreset: 'cdi_100',
+    },
+    chatHistory: [],
+  };
+}
+
+export function createDemoAppState(): AppState {
   const ym = currentMonthStr();
   const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -146,6 +165,19 @@ export function createInitialAppState(): AppState {
     ],
     assets: [
       {
+        id: 'asset-0',
+        ticker: 'RESERVA-CAIXA',
+        name: 'Cofrinho Liquidez Imediata',
+        assetClass: 'Caixa / Poupança',
+        quantity: 1,
+        averagePrice: 4500,
+        manualPrice: 4500,
+        thesis:
+          'Saldo de giro e reserva bancária de acesso instantâneo para emergências do dia a dia sem resgatar investimentos.',
+        targetAllocationPct: 6,
+        updatedAt: todayIso,
+      },
+      {
         id: 'asset-1',
         ticker: 'TESOURO-SELIC',
         name: 'Tesouro Selic 2029',
@@ -168,7 +200,7 @@ export function createInitialAppState(): AppState {
         manualPrice: 13180,
         thesis:
           'Complemento de renda fixa pós-fixada com cobertura FGC para objetivos de médio prazo (2 a 3 anos) aproveitando juros reais elevados.',
-        targetAllocationPct: 20,
+        targetAllocationPct: 19,
         updatedAt: todayIso,
       },
       {
@@ -181,7 +213,7 @@ export function createInitialAppState(): AppState {
         manualPrice: 34.5,
         thesis:
           'Banco privado líder em ROE no Brasil, histórico consistente de governança, eficiência digital e distribuição recorrente de proventos.',
-        targetAllocationPct: 18,
+        targetAllocationPct: 15,
         updatedAt: todayIso,
       },
       {
@@ -194,7 +226,7 @@ export function createInitialAppState(): AppState {
         manualPrice: 58.9,
         thesis:
           'Exposição dolarizada em minério de ferro de alta qualidade e metais para transição energética, atuando como proteção parcial contra o real.',
-        targetAllocationPct: 12,
+        targetAllocationPct: 10,
         updatedAt: todayIso,
       },
       {
