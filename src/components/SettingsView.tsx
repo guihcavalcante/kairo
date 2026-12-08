@@ -231,19 +231,25 @@ export function SettingsView({
                 Copiloto IA (Gemini API)
               </div>
               <div className="mt-0.5 text-xs text-zinc-400">
-                Conectado via servidor seguro do portal. A chave GEMINI_API_KEY
-                é gerenciada automaticamente no painel Settings &gt; Secrets do
-                AI Studio.
+                {health.staticHost
+                  ? 'Rodando em hospedagem estática (GitHub Pages). BCB e B3 operam direto no navegador; para ativar o Copiloto IA, hospede o server.ts e configure VITE_API_BASE_URL.'
+                  : 'Conectado via servidor seguro do portal. A chave GEMINI_API_KEY é gerenciada automaticamente no painel Settings > Secrets do AI Studio.'}
               </div>
             </div>
             <span
               className={`font-mono text-xs ${
-                health.geminiConfigured ? 'text-emerald-400' : 'text-amber-400'
+                health.geminiConfigured
+                  ? 'text-emerald-400'
+                  : health.staticHost
+                    ? 'text-zinc-400'
+                    : 'text-amber-400'
               }`}
             >
               {health.geminiConfigured
                 ? 'Servidor pronto'
-                : 'Aguardando Secrets'}
+                : health.staticHost
+                  ? 'Modo estático'
+                  : 'Aguardando Secrets'}
             </span>
           </div>
         </div>

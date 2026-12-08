@@ -189,6 +189,19 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  // Allow GitHub Pages or custom static frontend origins when VITE_API_BASE_URL is used
+  app.use('/api', (req, res, next) => {
+    const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim() || '*';
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,x-brapi-token');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // 1. Banco Central do Brasil (Selic Meta, Selic Mensal, CDI, IPCA 12m)
   app.get('/api/macro/bcb', async (req, res) => {
     const forceRefresh = req.query.refresh === '1';
