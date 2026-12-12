@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ASSET_CLASS_COLORS,
   annualToMonthlyRate,
+  calculateAccountsSummary,
   calculateCashflowSummary,
   calculateCdbVsLci,
   calculateCompoundProjection,
@@ -14,6 +15,7 @@ import {
   calculateWeightedAveragePurchase,
   clearPersonalDataState,
   formatMonthLabel,
+  generateAutoTicker,
   getAcademyRank,
   getAvailableTransactionMonths,
   getBrazilianIrRate,
@@ -21,7 +23,12 @@ import {
   validateBackupPayload,
 } from './finance';
 import { createDemoAppState, createInitialAppState } from '../data/seedData';
-import type { MarketQuote, PortfolioAsset, Transaction } from '../types/finance';
+import type {
+  BankAccount,
+  MarketQuote,
+  PortfolioAsset,
+  Transaction,
+} from '../types/finance';
 
 test('annualToMonthlyRate converts 12% annual compounded accurately', () => {
   const monthly = annualToMonthlyRate(12);
@@ -327,6 +334,7 @@ test('createInitialAppState starts clean and clearPersonalDataState preserves ke
   };
 
   const cleared = clearPersonalDataState(populated);
+  assert.deepEqual(cleared.accounts, []);
   assert.deepEqual(cleared.transactions, []);
   assert.deepEqual(cleared.goals, []);
   assert.deepEqual(cleared.assets, []);
@@ -339,5 +347,56 @@ test('createInitialAppState starts clean and clearPersonalDataState preserves ke
   assert.deepEqual(cleared.completedLessons, ['selic-macro', 'cdi-reserva']);
   assert.deepEqual(cleared.completedQuizzes, ['selic-macro']);
 });
+
+test('calculateAccountsSummary computes category subtotals and grand total accurately', () => {
+  const accounts: BankAccount[] = [
+    { id: '1', name: 'Poupança BB', category: 'Reserva / Cofrinho', balance: 3500, updatedAt: '2026-12-11' },
+    { id: '2', name: 'Cofrinho Mercado Pago', category: 'Reserva / Cofrinho', balance: 1250.5, updatedAt: '2026-12-11' },
+    { id: '3', name: 'Conta Mercado Pago', category: 'Conta Corrente / Digital', balance: 800, updatedAt: '2026-12-11' },
+    { id: '4', name: 'Dinheiro Físico', category: 'Dinheiro Físico', balance: 450, updatedAt: '2026-12-11' },
+  ];
+
+  const summary = calculateAccountsSummary(accounts);
+  assert.equal(summary.count, 4);
+  assert.equal(summary.totalBalance, 6000.5);
+  assert.equal(summary.byCategory[0].category, 'Reserva / Cofrinho');
+  assert.equal(summary.byCategory[0].total, 4750.5);
+  assert.equal(summary.byCategory[0].count, 2);
+  assert.equal(summary.byCategory[1].total, 800);
+  assert.equal(summary.byCategory[2].total, 450);
+
+  // Backwards-compatible backup validation
+  const validated = validateBackupPayload({
+    version: 2,
+    accounts,
+    transactions: [],
+    goals: [],
+    assets: [],
+  });
+  assert.equal(validated.valid, true);
+  assert.equal(validated.data?.accounts.length, 4);
+
+  const legacyValidated = validateBackupPayload({
+    version: 2,
+    transactions: [],
+    goals: [],
+    assets: [],
+  });
+  assert.equal(legacyValidated.valid, true);
+  assert.deepEqual(legacyValidated.data?.accounts, []);
+});
+
+test('generateAutoTicker builds clean uppercase identifiers for simplified Fixed Income assets', () => {
+  assert.equal(
+    generateAutoTicker('Poupança Banco do Brasil', 'Caixa / Poupança'),
+    'POUPANCA-BANCO'
+  );
+  assert.equal(
+    generateAutoTicker('Tesouro Selic 2029', 'Tesouro Direto'),
+    'TESOURO-SELIC'
+  );
+  assert.equal(generateAutoTicker('   ', 'CDB / Renda Fixa'), 'CDB-RF');
+});
+
 
 

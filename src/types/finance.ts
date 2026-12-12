@@ -40,6 +40,19 @@ export interface SavingsGoal {
   monthlyTarget: number;
 }
 
+export type AccountCategory =
+  | 'Reserva / Cofrinho'
+  | 'Conta Corrente / Digital'
+  | 'Dinheiro Físico';
+
+export interface BankAccount {
+  id: string;
+  name: string;
+  category: AccountCategory;
+  balance: number;
+  updatedAt: string; // YYYY-MM-DD
+}
+
 export type AssetClass =
   | 'Caixa / Poupança'
   | 'Tesouro Direto'
@@ -103,6 +116,7 @@ export interface UserSettings {
 
 export interface AppState {
   version: number;
+  accounts: BankAccount[];
   transactions: Transaction[];
   goals: SavingsGoal[];
   assets: PortfolioAsset[];

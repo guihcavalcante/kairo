@@ -18,6 +18,7 @@ import {
 } from './services/api';
 import { usePortalState } from './hooks/usePortalState';
 import {
+  calculateAccountsSummary,
   calculateCashflowSummary,
   calculateDiversificationInsights,
   calculatePortfolioMetrics,
@@ -44,6 +45,9 @@ const TAB_TITLES: Record<NavTab, string> = {
 export default function App() {
   const {
     state,
+    addAccount,
+    updateAccountBalance,
+    deleteAccount,
     addTransaction,
     deleteTransaction,
     addGoal,
@@ -154,6 +158,11 @@ export default function App() {
   const cashflow = useMemo(
     () => calculateCashflowSummary(state.transactions, activeMonthPrefix),
     [state.transactions, activeMonthPrefix]
+  );
+
+  const accountsSummary = useMemo(
+    () => calculateAccountsSummary(state.accounts),
+    [state.accounts]
   );
 
   const portfolioMetrics = useMemo(
@@ -285,6 +294,8 @@ export default function App() {
         <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 py-7">
           {activeTab === 'dashboard' && (
             <DashboardView
+              accounts={state.accounts}
+              accountsSummary={accountsSummary}
               transactions={state.transactions}
               goals={state.goals}
               portfolioTotalValue={portfolioMetrics.totalMarketValue}
@@ -293,11 +304,15 @@ export default function App() {
               currentMonth={currentMonth}
               availableMonths={availableMonths}
               onSelectMonth={setSelectedMonth}
+              onAddAccount={addAccount}
+              onUpdateAccountBalance={updateAccountBalance}
+              onDeleteAccount={deleteAccount}
               onAddTransaction={addTransaction}
               onDeleteTransaction={deleteTransaction}
               onAddGoal={addGoal}
               onContributeGoal={contributeGoal}
               onDeleteGoal={deleteGoal}
+              onLoadDemoData={loadDemoData}
               onSimulateInvestablePower={handleSimulateInvestablePower}
               openTxModalTrigger={txModalTrigger}
             />
@@ -331,7 +346,9 @@ export default function App() {
           {activeTab === 'projections' && (
             <ProjectionsView
               macro={macro}
-              currentPortfolioValue={portfolioMetrics.totalMarketValue}
+              currentPortfolioValue={
+                portfolioMetrics.totalMarketValue + accountsSummary.totalBalance
+              }
               currentMonthlySurplus={cashflow.investablePower}
               currentMonthlyExpenses={cashflow.totalExpense}
               syncFromDashboardTrigger={projectionsSyncTrigger}
@@ -358,6 +375,8 @@ export default function App() {
               history={state.chatHistory}
               onAppendMessages={appendChatMessages}
               onClearHistory={clearChatHistory}
+              accounts={state.accounts}
+              accountsSummary={accountsSummary}
               cashflow={cashflow}
               portfolio={portfolioMetrics}
               diversification={diversificationInsights}

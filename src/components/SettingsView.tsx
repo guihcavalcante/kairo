@@ -469,9 +469,9 @@ export function SettingsView({
                 Ambiente de uso real ou demonstração
               </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                &ldquo;Começar do zero&rdquo; limpa lançamentos, metas, ativos e
-                histórico do Copiloto, preservando suas chaves de API, watchlist
-                e progresso na Academia.
+                &ldquo;Começar do zero&rdquo; limpa contas, lançamentos, metas,
+                ativos e histórico do Copiloto, preservando suas chaves de API,
+                watchlist e progresso na Academia.
               </p>
             </div>
           </div>
@@ -499,8 +499,8 @@ export function SettingsView({
           ) : confirmAction === 'clear' ? (
             <div className="flex flex-wrap items-center gap-2.5 rounded-lg bg-[#0B0B0E] border border-rose-500/35 px-3.5 py-2.5">
               <span className="text-xs text-rose-300">
-                Zerar lançamentos, metas, ativos e chat? (Chaves, watchlist e
-                Academia serão mantidos.)
+                Zerar contas, lançamentos, metas, ativos e chat? (Chaves,
+                watchlist e Academia serão mantidos.)
               </span>
               <div className="flex items-center gap-2 ml-auto">
                 <button

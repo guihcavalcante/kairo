@@ -3,11 +3,18 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  Banknote,
   Calendar,
+  Check,
+  Edit3,
+  Landmark,
+  PiggyBank,
   Plus,
   Search,
+  Sparkles,
   Target,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -20,6 +27,8 @@ import {
   YAxis,
 } from 'recharts';
 import type {
+  AccountCategory,
+  BankAccount,
   ExpenseCategory,
   MacroIndicators,
   SavingsGoal,
@@ -28,14 +37,18 @@ import type {
 } from '../types/finance';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../data/seedData';
 import {
+  ACCOUNT_CATEGORIES,
   calculateCashflowSummary,
   formatBRL,
   formatCompactBRL,
   formatMonthLabel,
   formatPercent,
+  type AccountsSummary,
 } from '../utils/finance';
 
 interface DashboardViewProps {
+  accounts: BankAccount[];
+  accountsSummary: AccountsSummary;
   transactions: Transaction[];
   goals: SavingsGoal[];
   portfolioTotalValue: number;
@@ -44,16 +57,22 @@ interface DashboardViewProps {
   currentMonth: string;
   availableMonths: string[];
   onSelectMonth: (month: string) => void;
+  onAddAccount: (account: Omit<BankAccount, 'id' | 'updatedAt'>) => void;
+  onUpdateAccountBalance: (id: string, nextBalance: number) => void;
+  onDeleteAccount: (id: string) => void;
   onAddTransaction: (tx: Omit<Transaction, 'id'>) => void;
   onDeleteTransaction: (id: string) => void;
   onAddGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
   onContributeGoal: (id: string, delta: number) => void;
   onDeleteGoal: (id: string) => void;
+  onLoadDemoData: () => void;
   onSimulateInvestablePower: () => void;
   openTxModalTrigger: number;
 }
 
 export function DashboardView({
+  accounts,
+  accountsSummary,
   transactions,
   goals,
   portfolioTotalValue,
@@ -62,11 +81,15 @@ export function DashboardView({
   currentMonth,
   availableMonths,
   onSelectMonth,
+  onAddAccount,
+  onUpdateAccountBalance,
+  onDeleteAccount,
   onAddTransaction,
   onDeleteTransaction,
   onAddGoal,
   onContributeGoal,
   onDeleteGoal,
+  onLoadDemoData,
   onSimulateInvestablePower,
   openTxModalTrigger,
 }: DashboardViewProps) {
@@ -102,6 +125,18 @@ export function DashboardView({
   const [contributingGoalId, setContributingGoalId] = useState<string | null>(null);
   const [contributeAmount, setContributeAmount] = useState('500');
 
+  // Accounts & Balances state
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [accName, setAccName] = useState('');
+  const [accCategory, setAccCategory] =
+    useState<AccountCategory>('Reserva / Cofrinho');
+  const [accBalance, setAccBalance] = useState('');
+  const [accError, setAccError] = useState('');
+
+  // 1-click inline balance update state
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [editingBalanceDraft, setEditingBalanceDraft] = useState('');
+
   const monthPrefix = selectedMonth === 'all' ? undefined : selectedMonth;
 
   const monthTransactions = useMemo(() => {
@@ -115,7 +150,8 @@ export function DashboardView({
     [transactions, monthPrefix]
   );
 
-  const totalPatrimony = portfolioTotalValue + Math.max(0, summary.netBalance);
+  const totalPatrimony = portfolioTotalValue + accountsSummary.totalBalance;
+  const showOnboarding = accounts.length === 0 && transactions.length === 0;
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -226,6 +262,56 @@ export function DashboardView({
     setContributeAmount('500');
   };
 
+  const handleAccountSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = accName.trim();
+    const numericBalance = Number(accBalance.replace(',', '.'));
+
+    if (!cleanName) {
+      setAccError('Informe o nome da conta ou reserva (ex.: Poupança BB).');
+      return;
+    }
+    if (!Number.isFinite(numericBalance) || numericBalance < 0) {
+      setAccError('Informe um saldo atual válido (zero ou maior).');
+      return;
+    }
+
+    onAddAccount({
+      name: cleanName,
+      category: accCategory,
+      balance: numericBalance,
+    });
+
+    setAccName('');
+    setAccCategory('Reserva / Cofrinho');
+    setAccBalance('');
+    setAccError('');
+    setAccountModalOpen(false);
+  };
+
+  const handleStartEditBalance = (account: BankAccount) => {
+    setEditingAccountId(account.id);
+    setEditingBalanceDraft(String(account.balance));
+  };
+
+  const handleSaveEditBalance = (accountId: string) => {
+    const numericBalance = Number(editingBalanceDraft.replace(',', '.'));
+    if (!Number.isFinite(numericBalance) || numericBalance < 0) return;
+    onUpdateAccountBalance(accountId, numericBalance);
+    setEditingAccountId(null);
+    setEditingBalanceDraft('');
+  };
+
+  const renderCategoryIcon = (category: AccountCategory) => {
+    if (category === 'Reserva / Cofrinho') {
+      return <PiggyBank className="h-3.5 w-3.5 text-teal-400 shrink-0" />;
+    }
+    if (category === 'Conta Corrente / Digital') {
+      return <Landmark className="h-3.5 w-3.5 text-violet-400 shrink-0" />;
+    }
+    return <Banknote className="h-3.5 w-3.5 text-emerald-400 shrink-0" />;
+  };
+
   const availableCategories = Array.from(
     new Set(monthTransactions.map((t) => t.category))
   );
@@ -278,6 +364,91 @@ export function DashboardView({
         </div>
       </section>
 
+      {/* Lightweight Onboarding Guide (only when portal has no accounts and no transactions) */}
+      {showOnboarding && (
+        <section
+          aria-label="Guia rápido de boas-vindas"
+          className="rounded-xl bg-[#111114] border border-violet-500/35 p-6 space-y-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Guia rápido · Primeiros passos no Kairo</span>
+              </div>
+              <h2 className="mt-1.5 text-base font-semibold text-[#F4F4F5]">
+                Seu painel está pronto para seus números reais
+              </h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                Cadastre seus saldos bancários de hoje, registre seu fluxo do mês
+                ou carregue um exemplo completo para explorar.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="rounded-lg bg-[#0B0B0E] border border-[#232329] p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-zinc-100">
+                  1. Minhas Contas &amp; Saldos
+                </div>
+                <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                  Registre Poupança, Cofrinhos, Conta Digital e Dinheiro Físico
+                  sem precisar lançar saldo inicial como receita.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                <span>Adicionar minhas contas/saldos</span>
+              </button>
+            </div>
+
+            <div className="rounded-lg bg-[#0B0B0E] border border-[#232329] p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-zinc-100">
+                  2. Fluxo Mensal &amp; Extrato
+                </div>
+                <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                  Lance entradas e despesas do mês para acompanhar categorias e
+                  descobrir seu Poder de Aporte livre.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTxModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#32323B] bg-[#16161C] px-3.5 py-2 text-xs font-medium text-zinc-100 hover:bg-[#1E1E26] transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Registrar gasto/receita</span>
+              </button>
+            </div>
+
+            <div className="rounded-lg bg-[#0B0B0E] border border-[#232329] p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-zinc-100">
+                  3. Explorar com dados prontos
+                </div>
+                <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                  Veja gráficos, carteira e metas preenchidos — depois limpe
+                  tudo em 1 clique em Configurações.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onLoadDemoData}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#32323B] px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-[#191920] hover:text-zinc-100 transition-colors"
+              >
+                <span>Carregar exemplo de demonstração</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* KPI Strip — 4 crisp tabular metrics */}
       <section aria-label="Resumo financeiro" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-xl bg-[#111114] border border-[#232329] p-5">
@@ -288,8 +459,8 @@ export function DashboardView({
             {formatBRL(totalPatrimony)}
           </div>
           <div className="mt-2 text-xs text-zinc-500 tabular-nums">
-            Carteira {formatCompactBRL(portfolioTotalValue)} · Caixa{' '}
-            {formatCompactBRL(Math.max(0, summary.netBalance))}
+            Contas {formatCompactBRL(accountsSummary.totalBalance)} · Carteira{' '}
+            {formatCompactBRL(portfolioTotalValue)}
           </div>
         </div>
 
@@ -344,6 +515,184 @@ export function DashboardView({
             {formatPercent(macro.selicMonthly)}
           </div>
         </div>
+      </section>
+
+      {/* Minhas Contas & Saldos — Simple 1-Click Balance Tracking */}
+      <section
+        aria-label="Minhas Contas e Saldos"
+        className="rounded-xl bg-[#111114] border border-[#232329] p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#232329]">
+          <div>
+            <h2 className="text-base font-semibold text-[#F4F4F5]">
+              Minhas Contas &amp; Saldos
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Poupança, cofrinhos, conta digital e dinheiro físico — clique no
+              valor para atualizar rapidamente
+            </p>
+          </div>
+          <div className="flex items-center gap-4">
+            <div className="text-right">
+              <div className="text-[11px] text-zinc-500">Total em contas</div>
+              <div className="font-mono text-sm font-semibold tabular-nums text-teal-400">
+                {formatBRL(accountsSummary.totalBalance)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#32323B] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#191920] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Nova conta</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Subtotals by Account Type */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {accountsSummary.byCategory.map((group) => (
+            <div
+              key={group.category}
+              className="rounded-lg bg-[#0B0B0E] border border-[#232329] px-4 py-3 flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs text-zinc-400">
+                  {renderCategoryIcon(group.category)}
+                  <span className="truncate">{group.category}</span>
+                </div>
+                <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
+                  {formatBRL(group.total)}
+                </div>
+              </div>
+              <span className="font-mono text-[11px] text-zinc-500 shrink-0">
+                {group.count} {group.count === 1 ? 'conta' : 'contas'}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* Account Rows with 1-Click Inline Balance Edit */}
+        {accounts.length === 0 ? (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg bg-[#0B0B0E] border border-dashed border-[#2C2C35] px-4 py-4">
+            <p className="text-xs text-zinc-400">
+              Nenhuma conta cadastrada ainda. Adicione sua Poupança, Cofrinho,
+              Conta Digital ou Dinheiro Físico para compor seu patrimônio real.
+            </p>
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Adicionar conta</span>
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#1F1F26]">
+            {accounts.map((account) => {
+              const isEditing = editingAccountId === account.id;
+              return (
+                <div
+                  key={account.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                >
+                  <div className="flex items-center gap-2.5 min-w-[180px] flex-1">
+                    {renderCategoryIcon(account.category)}
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-zinc-100 truncate">
+                        {account.name}
+                      </div>
+                      <div className="text-xs text-zinc-500">
+                        {account.category} · Atualizado em{' '}
+                        {account.updatedAt.split('-').reverse().join('/')}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 ml-auto">
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSaveEditBalance(account.id);
+                        }}
+                        className="flex items-center gap-1.5"
+                      >
+                        <label
+                          htmlFor={`edit-balance-${account.id}`}
+                          className="sr-only"
+                        >
+                          Novo saldo de {account.name}
+                        </label>
+                        <div className="flex items-center rounded-md bg-[#09090B] border border-violet-500 px-2 py-1">
+                          <span className="text-xs font-mono text-zinc-500 mr-1">
+                            R$
+                          </span>
+                          <input
+                            id={`edit-balance-${account.id}`}
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            autoFocus
+                            value={editingBalanceDraft}
+                            onChange={(e) =>
+                              setEditingBalanceDraft(e.target.value)
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                setEditingAccountId(null);
+                              }
+                            }}
+                            className="w-28 bg-transparent font-mono text-xs tabular-nums text-zinc-100 text-right focus:outline-none"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          aria-label={`Salvar novo saldo de ${account.name}`}
+                          className="rounded-md bg-violet-600 p-1.5 text-white hover:bg-violet-500 transition-colors"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingAccountId(null)}
+                          aria-label="Cancelar edição de saldo"
+                          className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditBalance(account)}
+                        aria-label={`Atualizar saldo de ${account.name}`}
+                        title="Clique para atualizar o saldo"
+                        className="group inline-flex items-center gap-2 rounded-lg border border-transparent hover:border-[#32323B] hover:bg-[#17171E] px-2.5 py-1.5 transition-colors"
+                      >
+                        <span className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
+                          {formatBRL(account.balance)}
+                        </span>
+                        <Edit3 className="h-3.5 w-3.5 text-zinc-500 group-hover:text-violet-400 transition-colors" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onDeleteAccount(account.id)}
+                      aria-label={`Excluir conta ${account.name}`}
+                      className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-rose-400 transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Poder de Aporte — Visual Cashflow Strip + 1-Click Projections Handoff */}
@@ -1123,6 +1472,123 @@ export function DashboardView({
                   className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
                 >
                   Criar meta
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Nova Conta / Saldo */}
+      {accountModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-account-title"
+        >
+          <div className="w-full max-w-md rounded-xl bg-[#111114] border border-[#2C2C35] p-6">
+            <div className="flex items-center justify-between pb-4 border-b border-[#232329]">
+              <div>
+                <h3
+                  id="modal-account-title"
+                  className="text-base font-semibold text-[#F4F4F5]"
+                >
+                  Adicionar conta ou saldo
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Sem ticker nem receita fictícia — apenas seu saldo real hoje
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(false)}
+                aria-label="Fechar modal de conta"
+                className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAccountSubmit} className="mt-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="account-name-input"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Nome da conta
+                </label>
+                <input
+                  id="account-name-input"
+                  type="text"
+                  value={accName}
+                  onChange={(e) => setAccName(e.target.value)}
+                  placeholder="Ex.: Poupança BB, Cofrinho Mercado Pago, Dinheiro Físico"
+                  className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="account-category-select"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Tipo / Categoria
+                </label>
+                <select
+                  id="account-category-select"
+                  value={accCategory}
+                  onChange={(e) =>
+                    setAccCategory(e.target.value as AccountCategory)
+                  }
+                  className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
+                >
+                  {ACCOUNT_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="account-balance-input"
+                  className="block text-xs font-medium text-zinc-300"
+                >
+                  Saldo atual (R$)
+                </label>
+                <input
+                  id="account-balance-input"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={accBalance}
+                  onChange={(e) => setAccBalance(e.target.value)}
+                  placeholder="0,00"
+                  className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                />
+              </div>
+
+              {accError && (
+                <p role="alert" className="text-xs text-rose-400">
+                  {accError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAccountModalOpen(false)}
+                  className="rounded-lg px-4 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-medium text-white hover:bg-violet-500 transition-colors"
+                >
+                  Salvar conta
                 </button>
               </div>
             </form>

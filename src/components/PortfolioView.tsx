@@ -31,6 +31,8 @@ import {
   calculateWeightedAveragePurchase,
   formatBRL,
   formatPercent,
+  generateAutoTicker,
+  isFixedIncomeClass,
 } from '../utils/finance';
 
 const ASSET_CLASSES: AssetClass[] = [
@@ -209,52 +211,89 @@ export function PortfolioView({
     setWatchlistError('');
   };
 
+  const isSimpleFixedIncome = isFixedIncomeClass(assetClass);
+
   const handleAssetSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanTicker = ticker.trim().toUpperCase();
     const cleanName = name.trim();
-    const qtyNum = Number(quantity.replace(',', '.'));
-    const avgNum = Number(averagePrice.replace(',', '.'));
-    const manualNum = manualPrice.trim()
-      ? Number(manualPrice.replace(',', '.'))
-      : undefined;
     const cleanThesis = thesis.trim();
 
-    if (!cleanTicker) {
-      setFormError('Informe o código ou ticker do ativo (ex.: PETR4, BOVA11).');
-      return;
-    }
-    if (!cleanName) {
-      setFormError('Informe o nome do ativo.');
-      return;
-    }
-    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
-      setFormError('Informe uma quantidade maior que zero.');
-      return;
-    }
-    if (!Number.isFinite(avgNum) || avgNum <= 0) {
-      setFormError('Informe um preço médio válido.');
-      return;
-    }
-    if (!cleanThesis) {
-      setFormError(
-        'Registre a tese de investimento ("Por que escolhi este ativo?").'
-      );
-      return;
-    }
+    if (isSimpleFixedIncome) {
+      const appliedNum = Number(averagePrice.replace(',', '.'));
+      const currentNum = manualPrice.trim()
+        ? Number(manualPrice.replace(',', '.'))
+        : appliedNum;
 
-    onAddAsset({
-      ticker: cleanTicker,
-      name: cleanName,
-      assetClass,
-      quantity: qtyNum,
-      averagePrice: avgNum,
-      manualPrice:
-        manualNum && Number.isFinite(manualNum) && manualNum > 0
-          ? manualNum
-          : avgNum,
-      thesis: cleanThesis,
-    });
+      if (!cleanName) {
+        setFormError('Informe o nome do investimento ou reserva.');
+        return;
+      }
+      if (!Number.isFinite(appliedNum) || appliedNum <= 0) {
+        setFormError('Informe um valor aplicado maior que zero.');
+        return;
+      }
+      if (!Number.isFinite(currentNum) || currentNum < 0) {
+        setFormError('Informe um saldo atual válido.');
+        return;
+      }
+
+      onAddAsset({
+        ticker: generateAutoTicker(cleanName, assetClass),
+        name: cleanName,
+        assetClass,
+        quantity: 1,
+        averagePrice: appliedNum,
+        manualPrice: currentNum > 0 ? currentNum : appliedNum,
+        thesis:
+          cleanThesis ||
+          `Posição de liquidez e renda fixa registrada em ${assetClass}.`,
+      });
+    } else {
+      const cleanTicker = ticker.trim().toUpperCase();
+      const qtyNum = Number(quantity.replace(',', '.'));
+      const avgNum = Number(averagePrice.replace(',', '.'));
+      const manualNum = manualPrice.trim()
+        ? Number(manualPrice.replace(',', '.'))
+        : undefined;
+
+      if (!cleanTicker) {
+        setFormError(
+          'Informe o código ou ticker do ativo (ex.: PETR4, BOVA11).'
+        );
+        return;
+      }
+      if (!cleanName) {
+        setFormError('Informe o nome do ativo.');
+        return;
+      }
+      if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+        setFormError('Informe uma quantidade maior que zero.');
+        return;
+      }
+      if (!Number.isFinite(avgNum) || avgNum <= 0) {
+        setFormError('Informe um preço médio válido.');
+        return;
+      }
+      if (!cleanThesis) {
+        setFormError(
+          'Registre a tese de investimento ("Por que escolhi este ativo?").'
+        );
+        return;
+      }
+
+      onAddAsset({
+        ticker: cleanTicker,
+        name: cleanName,
+        assetClass,
+        quantity: qtyNum,
+        averagePrice: avgNum,
+        manualPrice:
+          manualNum && Number.isFinite(manualNum) && manualNum > 0
+            ? manualNum
+            : avgNum,
+        thesis: cleanThesis,
+      });
+    }
 
     setTicker('');
     setName('');
@@ -964,11 +1003,23 @@ export function PortfolioView({
                           </span>
                         </div>
                         <div className="mt-0.5 text-xs text-zinc-500">
-                          {asset.assetClass} · {asset.quantity} un. · PM{' '}
-                          <span className="font-mono tabular-nums">
-                            {formatBRL(asset.averagePrice)}
-                          </span>
-                          {asset.isLiveQuote && ' · B3 ao vivo'}
+                          {isFixedIncomeClass(asset.assetClass) &&
+                          asset.quantity === 1 ? (
+                            <>
+                              {asset.assetClass} · Aplicado{' '}
+                              <span className="font-mono tabular-nums">
+                                {formatBRL(asset.averagePrice)}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              {asset.assetClass} · {asset.quantity} un. · PM{' '}
+                              <span className="font-mono tabular-nums">
+                                {formatBRL(asset.averagePrice)}
+                              </span>
+                              {asset.isLiveQuote && ' · B3 ao vivo'}
+                            </>
+                          )}
                         </div>
                       </div>
                     </button>
@@ -1117,146 +1168,209 @@ export function PortfolioView({
             </div>
 
             <form onSubmit={handleAssetSubmit} className="mt-5 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="asset-ticker-input"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    Ticker / Código
-                  </label>
-                  <input
-                    id="asset-ticker-input"
-                    type="text"
-                    value={ticker}
-                    onChange={(e) => setTicker(e.target.value)}
-                    placeholder={
-                      assetClass === 'Caixa / Poupança'
-                        ? 'Ex.: POUPANCA-BB, COFRINHO-MP, DINHEIRO'
-                        : 'Ex.: WEGE3, BOVA11, HGLG11'
-                    }
-                    className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm uppercase text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="asset-class-input"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    Classe do ativo
-                  </label>
-                  <select
-                    id="asset-class-input"
-                    value={assetClass}
-                    onChange={(e) => setAssetClass(e.target.value as AssetClass)}
-                    className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
-                  >
-                    {ASSET_CLASSES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
               <div>
                 <label
-                  htmlFor="asset-name-input"
+                  htmlFor="asset-class-input"
                   className="block text-xs font-medium text-zinc-300"
                 >
-                  Nome do ativo
+                  Classe do ativo
                 </label>
-                <input
-                  id="asset-name-input"
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={
-                    assetClass === 'Caixa / Poupança'
-                      ? 'Ex.: Poupança Banco do Brasil, Cofrinho Mercado Pago'
-                      : 'Ex.: WEG ON, Tesouro IPCA+ 2035'
-                  }
-                  className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
-                />
+                <select
+                  id="asset-class-input"
+                  value={assetClass}
+                  onChange={(e) => {
+                    setAssetClass(e.target.value as AssetClass);
+                    if (formError) setFormError('');
+                  }}
+                  className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
+                >
+                  {ASSET_CLASSES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label
-                    htmlFor="asset-qty-input"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    Quantidade
-                  </label>
-                  <input
-                    id="asset-qty-input"
-                    type="number"
-                    step="any"
-                    min="0.0001"
-                    value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
-                    placeholder={assetClass === 'Caixa / Poupança' ? '1' : '100'}
-                    className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="asset-avg-input"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    {assetClass === 'Caixa / Poupança'
-                      ? 'Saldo / Valor (R$)'
-                      : 'Preço médio (R$)'}
-                  </label>
-                  <input
-                    id="asset-avg-input"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={averagePrice}
-                    onChange={(e) => setAveragePrice(e.target.value)}
-                    placeholder={
-                      assetClass === 'Caixa / Poupança' ? '2500,00' : '35,00'
-                    }
-                    className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="asset-manual-input"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    Preço ref. (opcional)
-                  </label>
-                  <input
-                    id="asset-manual-input"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={manualPrice}
-                    onChange={(e) => setManualPrice(e.target.value)}
-                    placeholder={
-                      assetClass === 'Caixa / Poupança' ? 'Igual ao saldo' : 'Auto B3'
-                    }
-                    className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
-                  />
-                </div>
-              </div>
+              {isSimpleFixedIncome ? (
+                <>
+                  <div>
+                    <label
+                      htmlFor="asset-name-input"
+                      className="block text-xs font-medium text-zinc-300"
+                    >
+                      Nome do investimento
+                    </label>
+                    <input
+                      id="asset-name-input"
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={
+                        assetClass === 'Caixa / Poupança'
+                          ? 'Ex.: Poupança Banco do Brasil, Cofrinho Mercado Pago'
+                          : assetClass === 'Tesouro Direto'
+                            ? 'Ex.: Tesouro Selic 2029, Tesouro IPCA+ 2035'
+                            : 'Ex.: CDB Liquidez 110% CDI, LCI Banco Inter'
+                      }
+                      className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="asset-avg-input"
+                        className="block text-xs font-medium text-zinc-300"
+                      >
+                        Valor aplicado (R$)
+                      </label>
+                      <input
+                        id="asset-avg-input"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={averagePrice}
+                        onChange={(e) => setAveragePrice(e.target.value)}
+                        placeholder="2500,00"
+                        className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="asset-manual-input"
+                        className="block text-xs font-medium text-zinc-300"
+                      >
+                        Saldo atual (R$)
+                      </label>
+                      <input
+                        id="asset-manual-input"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={manualPrice}
+                        onChange={(e) => setManualPrice(e.target.value)}
+                        placeholder="Igual ao aplicado se vazio"
+                        className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="asset-ticker-input"
+                        className="block text-xs font-medium text-zinc-300"
+                      >
+                        Ticker / Código
+                      </label>
+                      <input
+                        id="asset-ticker-input"
+                        type="text"
+                        value={ticker}
+                        onChange={(e) => setTicker(e.target.value)}
+                        placeholder="Ex.: WEGE3, BOVA11, HGLG11"
+                        className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm uppercase text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="asset-name-input"
+                        className="block text-xs font-medium text-zinc-300"
+                      >
+                        Nome do ativo
+                      </label>
+                      <input
+                        id="asset-name-input"
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Ex.: WEG ON, iShares Ibovespa"
+                        className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label
+                        htmlFor="asset-qty-input"
+                        className="block text-xs font-medium text-zinc-300"
+                      >
+                        Quantidade
+                      </label>
+                      <input
+                        id="asset-qty-input"
+                        type="number"
+                        step="any"
+                        min="0.0001"
+                        value={quantity}
+                        onChange={(e) => setQuantity(e.target.value)}
+                        placeholder="100"
+                        className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="asset-avg-input"
+                        className="block text-xs font-medium text-zinc-300"
+                      >
+                        Preço médio (R$)
+                      </label>
+                      <input
+                        id="asset-avg-input"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={averagePrice}
+                        onChange={(e) => setAveragePrice(e.target.value)}
+                        placeholder="35,00"
+                        className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="asset-manual-input"
+                        className="block text-xs font-medium text-zinc-300"
+                      >
+                        Preço ref. (opcional)
+                      </label>
+                      <input
+                        id="asset-manual-input"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={manualPrice}
+                        onChange={(e) => setManualPrice(e.target.value)}
+                        placeholder="Auto B3"
+                        className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div>
                 <label
                   htmlFor="asset-thesis-input"
                   className="block text-xs font-medium text-zinc-300"
                 >
-                  Tese de investimento (Por que escolhi este ativo?)
+                  {isSimpleFixedIncome
+                    ? 'Objetivo / observação (opcional)'
+                    : 'Tese de investimento (Por que escolhi este ativo?)'}
                 </label>
                 <textarea
                   id="asset-thesis-input"
                   rows={3}
                   value={thesis}
                   onChange={(e) => setThesis(e.target.value)}
-                  placeholder="Descreva o papel deste ativo na carteira, vantagens competitivas e horizonte de tempo..."
+                  placeholder={
+                    isSimpleFixedIncome
+                      ? 'Ex.: Reserva de liquidez imediata ou objetivo para 2028...'
+                      : 'Descreva o papel deste ativo na carteira, vantagens competitivas e horizonte de tempo...'
+                  }
                   className="mt-1.5 w-full rounded-lg bg-[#09090B] border border-[#2C2C35] p-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
                 />
               </div>

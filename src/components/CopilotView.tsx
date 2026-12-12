@@ -7,6 +7,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  BankAccount,
   ChatMessage,
   DiversificationInsights,
   MacroIndicators,
@@ -17,6 +18,7 @@ import { sendCopilotMessage } from '../services/api';
 import {
   formatBRL,
   formatPercent,
+  type AccountsSummary,
   type CashflowSummary,
 } from '../utils/finance';
 
@@ -24,6 +26,8 @@ interface CopilotViewProps {
   history: ChatMessage[];
   onAppendMessages: (msgs: ChatMessage[]) => void;
   onClearHistory: () => void;
+  accounts: BankAccount[];
+  accountsSummary: AccountsSummary;
   cashflow: CashflowSummary;
   portfolio: PortfolioMetrics;
   diversification: DiversificationInsights;
@@ -110,6 +114,8 @@ export function CopilotView({
   history,
   onAppendMessages,
   onClearHistory,
+  accounts,
+  accountsSummary,
   cashflow,
   portfolio,
   diversification,
@@ -143,12 +149,29 @@ export function CopilotView({
     });
   }, [history, sending]);
 
+  const totalPatrimony = portfolio.totalMarketValue + accountsSummary.totalBalance;
+
   const buildFinancialContext = () => ({
+    patrimonioConsolidadoBRL: Number(totalPatrimony.toFixed(2)),
     indicadoresMacroBCB: {
       selicMetaAnualPct: macro.selicMeta,
       cdiAnualPct: macro.cdiAnnual,
       ipca12mPct: macro.ipcaAnnualEstimate,
       fonte: macro.source,
+    },
+    contasESaldos: {
+      saldoTotalContasBRL: accountsSummary.totalBalance,
+      subtotaisPorTipo: accountsSummary.byCategory.map((c) => ({
+        tipo: c.category,
+        totalBRL: c.total,
+        quantidadeContas: c.count,
+      })),
+      contas: accounts.map((acc) => ({
+        nome: acc.name,
+        tipo: acc.category,
+        saldoBRL: acc.balance,
+        atualizadoEm: acc.updatedAt,
+      })),
     },
     fluxoMensal: {
       totalEntradasBRL: cashflow.totalIncome,
@@ -256,11 +279,11 @@ export function CopilotView({
             Copiloto Kairo · Mentor Estratégico
           </h2>
           <div className="mt-0.5 text-xs text-zinc-400 tabular-nums">
-            Sincronizado: Carteira {formatBRL(portfolio.totalMarketValue)} ·
-            Poder de Aporte {formatBRL(cashflow.investablePower)} · Selic{' '}
-            {formatPercent(macro.selicMeta)} · RF{' '}
-            {diversification.fixedIncomePct.toFixed(0)}%/RV{' '}
-            {diversification.variableIncomePct.toFixed(0)}%
+            Sincronizado: Patrimônio {formatBRL(totalPatrimony)} (Contas{' '}
+            {formatBRL(accountsSummary.totalBalance)} + Carteira{' '}
+            {formatBRL(portfolio.totalMarketValue)}) · Poder de Aporte{' '}
+            {formatBRL(cashflow.investablePower)} · Selic{' '}
+            {formatPercent(macro.selicMeta)}
           </div>
         </div>
 

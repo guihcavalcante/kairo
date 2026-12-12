@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   AppState,
+  BankAccount,
   ChatMessage,
   PortfolioAsset,
   SavingsGoal,
@@ -47,6 +48,51 @@ export function usePortalState() {
       // Ignore storage quota errors gracefully
     }
   }, [state]);
+
+  const addAccount = useCallback(
+    (account: Omit<BankAccount, 'id' | 'updatedAt'>) => {
+      const id = `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      setState((prev) => ({
+        ...prev,
+        accounts: [
+          ...prev.accounts,
+          {
+            ...account,
+            name: account.name.trim(),
+            balance: Math.max(0, Number(account.balance) || 0),
+            id,
+            updatedAt: todayIso,
+          },
+        ],
+      }));
+    },
+    []
+  );
+
+  const updateAccountBalance = useCallback((id: string, nextBalance: number) => {
+    if (!Number.isFinite(nextBalance) || nextBalance < 0) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((acc) =>
+        acc.id === id
+          ? {
+              ...acc,
+              balance: Math.round(nextBalance * 100) / 100,
+              updatedAt: todayIso,
+            }
+          : acc
+      ),
+    }));
+  }, []);
+
+  const deleteAccount = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.filter((acc) => acc.id !== id),
+    }));
+  }, []);
 
   const addTransaction = useCallback((tx: Omit<Transaction, 'id'>) => {
     const id = `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -278,6 +324,9 @@ export function usePortalState() {
 
   return {
     state,
+    addAccount,
+    updateAccountBalance,
+    deleteAccount,
     addTransaction,
     deleteTransaction,
     addGoal,

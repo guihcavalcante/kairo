@@ -41,6 +41,7 @@ function currentMonthStr(): string {
 export function createInitialAppState(): AppState {
   return {
     version: 2,
+    accounts: [],
     transactions: [],
     goals: [],
     assets: [],
@@ -63,6 +64,36 @@ export function createDemoAppState(): AppState {
 
   return {
     version: 2,
+    accounts: [
+      {
+        id: 'acc-1',
+        name: 'Poupança Banco do Brasil',
+        category: 'Reserva / Cofrinho',
+        balance: 4200,
+        updatedAt: todayIso,
+      },
+      {
+        id: 'acc-2',
+        name: 'Cofrinho Mercado Pago',
+        category: 'Reserva / Cofrinho',
+        balance: 2850,
+        updatedAt: todayIso,
+      },
+      {
+        id: 'acc-3',
+        name: 'Conta Mercado Pago',
+        category: 'Conta Corrente / Digital',
+        balance: 1420.5,
+        updatedAt: todayIso,
+      },
+      {
+        id: 'acc-4',
+        name: 'Dinheiro Físico (Carteira)',
+        category: 'Dinheiro Físico',
+        balance: 350,
+        updatedAt: todayIso,
+      },
+    ],
     transactions: [
       {
         id: 'tx-1',

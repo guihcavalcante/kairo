@@ -1,6 +1,8 @@
 import type {
+  AccountCategory,
   AppState,
   AssetClass,
+  BankAccount,
   DiversificationInsights,
   EnrichedAsset,
   ExpenseCategory,
@@ -12,6 +14,12 @@ import type {
   ProjectionResult,
   Transaction,
 } from '../types/finance';
+
+export const ACCOUNT_CATEGORIES: AccountCategory[] = [
+  'Reserva / Cofrinho',
+  'Conta Corrente / Digital',
+  'Dinheiro Físico',
+];
 
 export const ASSET_CLASS_COLORS: Record<AssetClass, string> = {
   'Caixa / Poupança': '#14B8A6',
@@ -618,9 +626,84 @@ export function calculateTesouroMarkToMarket(
   };
 }
 
+export interface AccountCategorySubtotal {
+  category: AccountCategory;
+  total: number;
+  count: number;
+}
+
+export interface AccountsSummary {
+  totalBalance: number;
+  count: number;
+  byCategory: AccountCategorySubtotal[];
+}
+
+export function calculateAccountsSummary(
+  accounts: BankAccount[]
+): AccountsSummary {
+  const totals = new Map<AccountCategory, { total: number; count: number }>();
+  for (const cat of ACCOUNT_CATEGORIES) {
+    totals.set(cat, { total: 0, count: 0 });
+  }
+
+  let totalBalance = 0;
+  for (const acc of accounts) {
+    const safeBalance = Math.max(0, Number(acc.balance) || 0);
+    totalBalance += safeBalance;
+    const entry = totals.get(acc.category) ?? { total: 0, count: 0 };
+    entry.total += safeBalance;
+    entry.count += 1;
+    totals.set(acc.category, entry);
+  }
+
+  const byCategory: AccountCategorySubtotal[] = ACCOUNT_CATEGORIES.map(
+    (category) => {
+      const entry = totals.get(category) ?? { total: 0, count: 0 };
+      return {
+        category,
+        total: Math.round(entry.total * 100) / 100,
+        count: entry.count,
+      };
+    }
+  );
+
+  return {
+    totalBalance: Math.round(totalBalance * 100) / 100,
+    count: accounts.length,
+    byCategory,
+  };
+}
+
+export function generateAutoTicker(
+  name: string,
+  assetClass: AssetClass
+): string {
+  const normalized = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]+/g, ' ')
+    .trim();
+
+  const words = normalized.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    const joined = `${words[0].slice(0, 8)}-${words[1].slice(0, 5)}`;
+    return joined.slice(0, 14);
+  }
+  if (words.length === 1 && words[0].length >= 2) {
+    return words[0].slice(0, 14);
+  }
+
+  if (assetClass === 'Caixa / Poupança') return 'CAIXA';
+  if (assetClass === 'Tesouro Direto') return 'TESOURO';
+  if (assetClass === 'CDB / Renda Fixa') return 'CDB-RF';
+  return 'ATIVO';
+}
+
 export function clearPersonalDataState(state: AppState): AppState {
   return {
     ...state,
+    accounts: [],
     transactions: [],
     goals: [],
     assets: [],
@@ -671,8 +754,33 @@ export function validateBackupPayload(raw: unknown): {
       ? Math.max(0, Math.min(100, Math.round(candidate.settings.targetFixedIncomePct)))
       : 55;
 
+  const validAccountCategories = new Set<string>(ACCOUNT_CATEGORIES);
+
   const sanitized: AppState = {
     version: 2,
+    accounts: Array.isArray(candidate.accounts)
+      ? candidate.accounts
+          .filter(
+            (acc) =>
+              acc &&
+              typeof acc.id === 'string' &&
+              typeof acc.name === 'string' &&
+              typeof acc.balance === 'number' &&
+              Number.isFinite(acc.balance)
+          )
+          .map((acc) => ({
+            id: acc.id,
+            name: acc.name,
+            category: validAccountCategories.has(acc.category)
+              ? acc.category
+              : 'Reserva / Cofrinho',
+            balance: Math.max(0, acc.balance),
+            updatedAt:
+              typeof acc.updatedAt === 'string'
+                ? acc.updatedAt
+                : new Date().toISOString().slice(0, 10),
+          }))
+      : [],
     transactions: candidate.transactions.filter(
       (t) =>
         t &&
